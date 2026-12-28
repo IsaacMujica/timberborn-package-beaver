@@ -1,0 +1,9 @@
+{
+  "Children": {
+    "Model": {
+      "TimbermeshSpec": {
+        "Model": "BeaverKitSampleCode/SledIronTeeth"
+      }
+    }
+  }
+}

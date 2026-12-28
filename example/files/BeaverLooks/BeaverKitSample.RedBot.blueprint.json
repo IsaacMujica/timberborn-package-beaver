@@ -1,0 +1,9 @@
+{
+  "BeaverLookSpec": {
+    "Id": "BeaverKitSample.RedBot",
+    "Age": "Bot",
+    "Chance": 0.3,
+    "Dye": "#B5402E",
+    "DyeStrength": 0.3
+  }
+}

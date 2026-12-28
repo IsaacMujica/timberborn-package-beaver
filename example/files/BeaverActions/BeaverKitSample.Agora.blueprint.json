@@ -1,0 +1,10 @@
+{
+  "BeaverActionSpec": {
+    "Id": "BeaverKitSample.Agora",
+    "Buildings": [
+      "Agora"
+    ],
+    "Slot": "Spot",
+    "Action": "Eat"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "BeaverActionSpec": {
+    "Id": "BeaverKitSample.Scratcher",
+    "Buildings": [
+      "Scratcher.IronTeeth"
+    ],
+    "Slot": "Spot",
+    "Action": "Claw"
+  }
+}

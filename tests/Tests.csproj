@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs the built Package Beaver beside the game's DLLs, which stay where they are. -->
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><LangVersion>latest</LangVersion><AssemblyName>Tests</AssemblyName></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Lib.Harmony" Version="2.4.1" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="Mono.Cecil" Version="0.11.6" />
+    <PackageReference Include="UnityEngine.Modules" Version="2021.3.33" ExcludeAssets="runtime" GeneratePathProperty="true" />
+    <Reference Include="BeaverKit" HintPath="$(Built)/BeaverKit/BeaverKit.dll" />
+    <Reference Include="Timberborn.BlueprintSystem;Timberborn.SerializationSystem;Timberborn.SlotSystem;Timberborn.SelectionSystem;Timberborn.InventoryNeedSystem;Timberborn.AssetSystem;Timberborn.BaseComponentSystem;Timberborn.BehaviorSystem;Timberborn.WorkSystem;Timberborn.NeedBehaviorSystem;Timberborn.Wandering;Timberborn.BonusSystem;Timberborn.DeathSystem;Timberborn.MortalSystem;Timberborn.WorldPersistence;Timberborn.TimeSystem;Timberborn.LifeSystem;Timberborn.Localization;Timberborn.NotificationSystem;Timberborn.GameFactionSystem;Timberborn.NeedSpecs;Timberborn.Common;Timberborn.EntitySystem;Timberborn.SingletonSystem;Timberborn.Persistence" HintPath="$(TimberbornManagedDirectory)/%(Identity).dll" Private="false" />
+    <AssemblyMetadata Include="Unity" Value="$(PkgUnityEngine_Modules)/lib/netstandard2.0" />
+  </ItemGroup>
+</Project>

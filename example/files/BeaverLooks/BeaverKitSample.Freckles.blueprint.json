@@ -1,0 +1,10 @@
+{
+  "BeaverLookSpec": {
+    "Id": "BeaverKitSample.Freckles",
+    "Factions": [
+      "Folktails"
+    ],
+    "Chance": 0.4,
+    "Mark": "BeaverKitSample/Freckles"
+  }
+}

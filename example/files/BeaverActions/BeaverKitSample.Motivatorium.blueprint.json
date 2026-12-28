@@ -1,0 +1,10 @@
+{
+  "BeaverActionSpec": {
+    "Id": "BeaverKitSample.Motivatorium",
+    "Buildings": [
+      "Motivatorium.IronTeeth"
+    ],
+    "Slot": "Spot",
+    "Action": "Bathe"
+  }
+}

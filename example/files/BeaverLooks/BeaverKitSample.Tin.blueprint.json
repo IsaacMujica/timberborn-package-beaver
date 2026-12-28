@@ -1,0 +1,11 @@
+{
+  "BeaverLookSpec": {
+    "Id": "BeaverKitSample.Tin",
+    "Factions": [
+      "IronTeeth"
+    ],
+    "Age": "Adult",
+    "Chance": 0.1,
+    "Body": "BeaverKitSample/BeaverKitSample.TinBody.blueprint"
+  }
+}

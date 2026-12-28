@@ -1,0 +1,8 @@
+{
+  "BeaverLookSpec": {
+    "Id": "BeaverKitSample.Sturdy",
+    "Age": "Adult",
+    "Chance": 0.2,
+    "Size": 1.1
+  }
+}

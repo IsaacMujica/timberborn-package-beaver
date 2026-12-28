@@ -1,0 +1,10 @@
+{
+  "BeaverActionSpec": {
+    "Id": "BeaverKitSample.Sauna",
+    "Buildings": [
+      "Sauna",
+      "MudBath"
+    ],
+    "Action": "Sweat"
+  }
+}

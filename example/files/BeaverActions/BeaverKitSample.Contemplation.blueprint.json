@@ -1,0 +1,10 @@
+{
+  "BeaverActionSpec": {
+    "Id": "BeaverKitSample.Contemplation",
+    "Buildings": [
+      "ContemplationSpot"
+    ],
+    "Slot": "Spot",
+    "Action": "Claw"
+  }
+}

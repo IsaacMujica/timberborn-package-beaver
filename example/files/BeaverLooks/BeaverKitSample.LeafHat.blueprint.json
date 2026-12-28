@@ -1,0 +1,12 @@
+{
+  "BeaverLookSpec": {
+    "Id": "BeaverKitSample.LeafHat",
+    "Factions": [
+      "Folktails"
+    ],
+    "Age": "Adult",
+    "NoJob": true,
+    "Priority": 1,
+    "HatModel": "BeaverKitSample/BeaverKitSample.LeafHat.blueprint"
+  }
+}

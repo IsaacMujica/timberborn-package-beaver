@@ -1,0 +1,12 @@
+{
+  "BeaverLookSpec": {
+    "Id": "BeaverKitSample.PotHat",
+    "Factions": [
+      "IronTeeth"
+    ],
+    "Age": "Adult",
+    "NoJob": true,
+    "Priority": 1,
+    "HatModel": "BeaverKitSample/BeaverKitSample.PotHat.blueprint"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "BeaverActionSpec": {
+    "Id": "BeaverKitSample.MudPit",
+    "Buildings": [
+      "MudPit.Folktails"
+    ],
+    "Slot": "Floating",
+    "Action": "Wallow"
+  }
+}

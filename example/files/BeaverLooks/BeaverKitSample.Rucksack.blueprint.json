@@ -1,0 +1,9 @@
+{
+  "BeaverLookSpec": {
+    "Id": "BeaverKitSample.Rucksack",
+    "Age": "Adult",
+    "NoJob": true,
+    "Chance": 0.5,
+    "Back": "GathererBackpack"
+  }
+}

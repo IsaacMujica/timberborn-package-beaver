@@ -1,0 +1,13 @@
+{
+  "BeaverLookSpec": {
+    "Id": "BeaverKitSample.Maple",
+    "Names": [
+      "Maple"
+    ],
+    "Dye": "#C8641E",
+    "DyeStrength": 0.45,
+    "Portrait": "BeaverKitSample/Maple",
+    "KitPortrait": "BeaverKitSample/Maple",
+    "Priority": 10
+  }
+}

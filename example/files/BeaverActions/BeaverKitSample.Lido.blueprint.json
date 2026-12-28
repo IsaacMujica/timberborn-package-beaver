@@ -1,0 +1,10 @@
+{
+  "BeaverActionSpec": {
+    "Id": "BeaverKitSample.Lido",
+    "Buildings": [
+      "Lido.Folktails"
+    ],
+    "Slot": "Float",
+    "Action": "Bathe"
+  }
+}

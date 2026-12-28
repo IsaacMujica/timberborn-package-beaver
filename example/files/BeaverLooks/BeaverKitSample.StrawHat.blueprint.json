@@ -1,0 +1,11 @@
+{
+  "BeaverLookSpec": {
+    "Id": "BeaverKitSample.StrawHat",
+    "Factions": [
+      "Folktails"
+    ],
+    "Age": "Adult",
+    "Chance": 0.25,
+    "Hat": "BeaverKitSample.StrawHat"
+  }
+}

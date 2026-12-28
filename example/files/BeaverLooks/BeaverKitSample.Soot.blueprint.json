@@ -1,0 +1,11 @@
+{
+  "BeaverLookSpec": {
+    "Id": "BeaverKitSample.Soot",
+    "Factions": [
+      "IronTeeth"
+    ],
+    "Chance": 0.4,
+    "Mark": "BeaverKitSample/Soot",
+    "PictureSize": 512
+  }
+}

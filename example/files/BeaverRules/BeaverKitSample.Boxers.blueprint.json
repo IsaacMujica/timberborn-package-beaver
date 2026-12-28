@@ -1,0 +1,23 @@
+{
+  "BeaverRuleSpec": {
+    "Id": "BeaverKitSample.Boxers",
+    "Factions": [
+      "IronTeeth"
+    ],
+    "Chance": 0.3,
+    "Bonuses": [
+      {
+        "Id": "MovementSpeed",
+        "MultiplierDelta": 0.05
+      }
+    ],
+    "WorkShare": 0.9,
+    "TitleLocKey": "BeaverKitSample.Boxer",
+    "Habit": {
+      "Place": "FreeTime",
+      "Animation": "Punching",
+      "Hours": 0.4,
+      "EveryHours": 8
+    }
+  }
+}

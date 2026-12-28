@@ -1,0 +1,12 @@
+{
+  "BeaverLookSpec": {
+    "Id": "BeaverKitSample.Small",
+    "Factions": [
+      "Folktails"
+    ],
+    "Age": "Adult",
+    "Chance": 0.1,
+    "Body": "BeaverKitSample/BeaverKitSample.SmallBody.blueprint",
+    "BodyPicture": "Materials/Beavers/Folktails/Child/BeaverChild2.Folktails"
+  }
+}

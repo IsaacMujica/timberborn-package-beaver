@@ -1,0 +1,11 @@
+{
+  "BeaverLookSpec": {
+    "Id": "BeaverKitSample.Helmet",
+    "Factions": [
+      "IronTeeth"
+    ],
+    "Age": "Adult",
+    "Chance": 0.25,
+    "Hat": "BeaverKitSample.Helmet"
+  }
+}
