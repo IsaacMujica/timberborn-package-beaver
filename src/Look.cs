@@ -54,8 +54,10 @@ namespace BeaverKit
         internal static Look From(BeaverLookSpec spec, string faction, Func<string, Texture> picture, Func<string, Sprite> sprite, out string problem)
         {
             problem = null;
-            if (!spec.Factions.IsDefaultOrEmpty && !spec.Factions.Contains(faction)) return null;
-            problem = ProblemWithId(spec.Id);
+            var factions = BotKinds.FactionsOf(spec, spec.Factions);
+            if (factions.Count > 0 && !factions.Contains(faction)) return null;
+            var (id, kinds) = BotKinds.Of(spec, spec.Id, spec.Kinds);
+            problem = ProblemWithId(id);
             if (problem != null) return null;
             Color? dye = null;
             if (!string.IsNullOrEmpty(spec.Dye))
@@ -104,7 +106,7 @@ namespace BeaverKit
                 KitPortrait = Face(spec.KitPortrait)
             };
             // An empty list in a file has no array behind it.
-            problem = look.Read(spec.Id, spec.Age, spec.Chance, spec.Names.IsDefault ? null : spec.Names, spec.Workplaces.IsDefault ? null : spec.Workplaces, spec.NoJob, 0f);
+            problem = look.Read(id, spec.Age, spec.Chance, spec.Names.IsDefault ? null : spec.Names, spec.Workplaces.IsDefault ? null : spec.Workplaces, spec.NoJob, 0f, kinds);
             problem ??= Worn.ProblemWith("Hat", spec.Hat, spec.HatModel, spec.HatScale) ?? Worn.ProblemWith("Back", spec.Back, spec.BackModel, spec.BackScale);
             if (problem == null && look.Size is { } size && !(size >= SmallestSize && size <= LargestSize)) problem = "Size is not between 0.8 and 1.2";
             if (problem == null && (look.PictureSize < LookPainter.Smallest || look.PictureSize > LookPainter.Largest)) problem = "PictureSize is not between 256 and 1024";

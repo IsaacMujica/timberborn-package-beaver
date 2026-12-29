@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using Timberborn.CharacterModelSystem;
 using Timberborn.SingletonSystem;
@@ -9,12 +10,13 @@ namespace BeaverKit
 {
     /// <summary>
     /// Beavers and bots that pull a cart or a sled. The vehicle is a Transform of the other mod: it rolls behind the beaver as on a rope, and an adult
-    /// leans into it with both arms back. Kits, and bots, walk as usual in front of it.
+    /// leans into it with both arms back. Kits, and bots, walk as usual in front of it. A vehicle can also be pushed: then it is held in front.
     /// </summary>
     public sealed class Pulling : ILateUpdatableSingleton, IUnloadableSingleton
     {
         private readonly List<Team> _teams = new List<Team>();
         private readonly PullClip _clip = new PullClip();
+        private readonly PoseMotion _push = PushOf(null), _botPush = PushOf("Bot");
 
         public Pulling() => Current = this;
 
@@ -24,19 +26,28 @@ namespace BeaverKit
         {
             _teams.Clear();
             _clip.Dispose();
+            _push.Dispose();
+            _botPush.Dispose();
             if (Current == this) Current = null;
         }
 
-        internal bool Start(KitBeaver beaver, string owner, Transform vehicle, float rope)
+        internal bool Start(KitBeaver beaver, string owner, Transform vehicle, float rope, bool pushes = false)
         {
             if (!KitSettings.Moves || !vehicle || owner == null || rope <= 0f || !beaver.Alive || beaver.PlacedBy != null && beaver.PlacedBy != owner) return false;
             var team = Find(beaver);
             if (team != null && team.Owner != owner || _teams.Any(other => other != team && other.Vehicle == vehicle)) return false;
-            if (team == null) _teams.Add(team = new Team(beaver, owner));
+            if (team != null && team.Pushes != pushes)
+            {
+                End(team);
+                team = null;
+            }
+
+            Poser.Current?.Stop(beaver);
+            if (team == null) _teams.Add(team = new Team(beaver, owner, pushes));
             var other = team.Vehicle != vehicle;
             team.Vehicle = vehicle;
             team.Rope = rope;
-            if (other) team.PutBehind();
+            if (other) team.Put();
             return true;
         }
 
@@ -63,9 +74,19 @@ namespace BeaverKit
                 }
 
                 team.Follow();
-                if (team.Leans || team.Beaver.IsKit || team.Beaver.IsBot || !_clip.GiveTo(team.Beaver)) continue;
+                if (team.Leans) continue;
+                if (team.Pushes)
+                {
+                    if (!PushFor(team.Beaver).Ready(team.Beaver)) continue;
+                    PushFor(team.Beaver).Set(team.Beaver, true);
+                }
+                else
+                {
+                    if (team.Beaver.IsKit || team.Beaver.IsBot || !_clip.GiveTo(team.Beaver)) continue;
+                    team.Beaver.GetComponent<CharacterAnimator>().SetBool(PullClip.Parameter, true);
+                }
+
                 team.Leans = true;
-                team.Beaver.GetComponent<CharacterAnimator>().SetBool(PullClip.Parameter, true);
             }
         }
 
@@ -78,7 +99,27 @@ namespace BeaverKit
         private void End(Team team)
         {
             _teams.Remove(team);
-            if (team.Leans && team.Beaver) team.Beaver.GetComponent<CharacterAnimator>().SetBool(PullClip.Parameter, false);
+            if (!team.Leans || !team.Beaver) return;
+            if (team.Pushes) PushFor(team.Beaver).Set(team.Beaver, false);
+            else team.Beaver.GetComponent<CharacterAnimator>().SetBool(PullClip.Parameter, false);
+        }
+
+        private PoseMotion PushFor(KitBeaver beaver) => beaver.IsBot ? _botPush : _push;
+
+        private static BeaverPoseHand Handle => new BeaverPoseHand { On = "Chest", X = .12f, Y = -.07f, Z = .07f };
+
+        /// <summary>Both hands on the handles, over the game's walk. It is written like the pose files of other mods.</summary>
+        internal static PoseMotion PushOf(string age)
+        {
+            var pose = FilePose.From(new BeaverPoseSpec
+            {
+                Id = "PushingCart", Age = age, From = "Walking", Seconds = 1f, Repeats = true,
+                Keys = ImmutableArray.Create(new BeaverPoseKey
+                {
+                    RightHand = Handle, LeftHand = Handle, Body = new BeaverPoseBody { Lean = 12f }
+                })
+            }, out var problem);
+            return new PoseMotion(pose ?? throw new System.InvalidOperationException(problem));
         }
 
         private sealed class Team
@@ -90,21 +131,30 @@ namespace BeaverKit
             internal float Rope;
             internal bool Leans;
 
-            internal Team(KitBeaver beaver, string owner)
+            internal readonly bool Pushes;
+
+            internal Team(KitBeaver beaver, string owner, bool pushes)
             {
+                Pushes = pushes;
                 Beaver = beaver;
                 Owner = owner;
                 _model = beaver.GetComponent<CharacterModel>();
             }
 
-            internal void PutBehind() => Vehicle.SetPositionAndRotation(_model.Position - _model.Rotation * Vector3.forward * Rope, _model.Rotation);
+            internal void Put() => Vehicle.SetPositionAndRotation(_model.Position + _model.Rotation * Vector3.forward * (Pushes ? Rope : -Rope), _model.Rotation);
 
             /// <summary>It turns towards the beaver like a real one, and stands still while the rope is loose.</summary>
             internal void Follow()
             {
+                if (Pushes)
+                {
+                    Put();
+                    return;
+                }
+
                 var rope = _model.Position - Vehicle.position;
                 var length = rope.magnitude;
-                if (length > Rope * 4f) PutBehind(); // the beaver took a zipline or a tube
+                if (length > Rope * 4f) Put(); // the beaver took a zipline or a tube
                 else if (length > Rope) Vehicle.SetPositionAndRotation(_model.Position - rope / length * Rope, Quaternion.LookRotation(rope));
             }
         }
@@ -114,16 +164,16 @@ namespace BeaverKit
     internal sealed class PullClip : MadeClip
     {
         internal const string Parameter = "PullingCart";
-        internal const string Name = "BeaverAdult_pull_cart";
+        internal const string ClipName = "BeaverAdult_pull_cart";
         private static readonly string[] Leaning = { "#Head", "#Teeth", "#Backpack", "#CarriedInHands" };
 
-        internal PullClip() : base(Name, "BeaverAdult_walk", "BeaverAdult_A-pose", Parameter, (Parameter, true), ("Walking", true), ("Swimming", false))
+        internal PullClip() : base(ClipName, "BeaverAdult_walk", "BeaverAdult_A-pose", Parameter, (Parameter, true), ("Walking", true), ("Swimming", false))
         {
         }
 
         protected override string WithoutIt => "beavers that pull walk as usual";
 
-        protected override (Plain.Vector3[], Plain.Quaternion[]) Make(Plain.Vector3[] rest, Plain.Quaternion[] flat, Plain.Vector3[] moved, Plain.Quaternion[] turned) =>
+        protected override (Plain.Vector3[], Plain.Quaternion[]) Make(Plain.Vector3[] rest, Plain.Quaternion[] flat, Plain.Vector3[] moved, Plain.Quaternion[] turned, int[] triangles, float stockSpeed) =>
             PullPose.Bend(rest, flat, moved, turned) ? (moved, turned) : (null, null);
 
         protected override (Plain.Vector3, Plain.Quaternion) Hang(string part, int frame, Plain.Vector3 place, Plain.Quaternion turn) =>

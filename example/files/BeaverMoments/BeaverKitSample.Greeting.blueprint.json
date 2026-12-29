@@ -1,0 +1,9 @@
+{
+  "BeaverMomentSpec": {
+    "Id": "BeaverKitSample.Greeting",
+    "Pose": "BeaverKitSample.Wave",
+    "When": "MeetsSomebody",
+    "Chance": 0.3,
+    "EveryHours": 6
+  }
+}

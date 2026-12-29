@@ -15,6 +15,7 @@ using Timberborn.TemplateInstantiation;
 
 [assembly: InternalsVisibleTo("BeaverKit.ModSettings")]
 [assembly: InternalsVisibleTo("Tests")]
+[assembly: InternalsVisibleTo("BeaverKitAutoTest")]
 
 namespace BeaverKit
 {
@@ -33,13 +34,19 @@ namespace BeaverKit
         protected override void Configure()
         {
             Bind<FamilyBook>().AsSingleton();
+            Bind<BotKinds>().AsSingleton();
             Bind<Town>().AsSingleton();
             Bind<LookBook>().AsSingleton();
             Bind<LookPainter>().AsSingleton();
             Bind<Portraits>().AsSingleton();
+            Bind<GlbBodies>().AsSingleton();
             Bind<BodyShop>().AsSingleton();
             Bind<FarHats>().AsSingleton();
             Bind<Pulling>().AsSingleton();
+            Bind<Poser>().AsSingleton();
+            Bind<Moments>().AsSingleton();
+            Bind<Workshop>().AsSingleton();
+            Bind<WorkshopWindow>().AsSingleton();
             Bind<Actions>().AsSingleton();
             Bind<ActionSpots>().AsTransient();
             Bind<BeaverLooks>().AsTransient();
@@ -49,6 +56,8 @@ namespace BeaverKit
             Bind<BeaverKitAfterWork>().AsTransient();
             Bind<BeaverKitFreeTime>().AsTransient();
             Bind<FamilyFragment>().AsSingleton();
+            Bind<NeedFolds>().AsSingleton();
+            Bind<Photos>().AsSingleton();
             MultiBind<EntityPanelModule>().ToProvider<PanelModule>().AsSingleton();
             MultiBind<TemplateModule>().ToProvider(Templates).AsSingleton();
             MultiBind<IDevModule>().To<KitDevModule>().AsSingleton();

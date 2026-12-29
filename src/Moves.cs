@@ -40,6 +40,7 @@ namespace BeaverKit
             var kit = KitBeaver.Of(beaver);
             if (!KitSettings.Moves || !(Model(beaver) is { } model) || !place || owner == null || kit.PlacedBy != null && kit.PlacedBy != owner) return false;
             if (PullsFor(kit) is { } puller && puller != owner) return false;
+            Poser.Current?.Stop(kit);
             kit.PlacedBy = owner;
             if (kit.Alive && animation != null && Has(kit, animation))
             {
@@ -75,7 +76,15 @@ namespace BeaverKit
         public static bool Pull(BaseComponent beaver, string owner, Transform vehicle, float ropeLength = 1.1f) =>
             KitBeaver.Of(beaver) is { } kit && Pulling.Current?.Start(kit, owner, vehicle, ropeLength) == true;
 
-        /// <summary>The vehicle stays where it is.</summary>
+        /// <summary>
+        /// Lets the beaver push `vehicle`, a wheelbarrow of yours, until StopPulling: its pivot stays `ahead` tiles in front of the beaver, and its +z side
+        /// points away from it. While it walks, an adult, a kit or a bot holds both hands out to the handles; docs/MODDERS.md says where they are. All
+        /// else is as for Pull.
+        /// </summary>
+        public static bool Push(BaseComponent beaver, string owner, Transform vehicle, float ahead = .6f) =>
+            KitBeaver.Of(beaver) is { } kit && Pulling.Current?.Start(kit, owner, vehicle, ahead, true) == true;
+
+        /// <summary>The vehicle stays where it is. For Push too.</summary>
         public static bool StopPulling(BaseComponent beaver, string owner) => KitBeaver.Of(beaver) is { } kit && Pulling.Current?.Stop(kit, owner) == true;
 
         public static string PullsFor(BaseComponent beaver) => KitBeaver.Of(beaver) is { } kit ? Pulling.Current?.PulledBy(kit) : null;

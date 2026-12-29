@@ -1,0 +1,29 @@
+{
+  "BotKindSpec": {
+    "Id": "BeaverKitSampleModels.Dasher",
+    "Factions": [
+      "IronTeeth"
+    ],
+    "Makers": [
+      "BotAssembler"
+    ],
+    "Chance": 0.5,
+    "NameLocKey": "BeaverKitSampleModels.Dasher.Name"
+  },
+  "BeaverLookSpec": {
+    "Body": "BeaverModels/Dasher.glb"
+  },
+  "BeaverRuleSpec": {
+    "TitleLocKey": "BeaverKitSampleModels.Dasher.Title",
+    "Bonuses": [
+      {
+        "Id": "MovementSpeed",
+        "MultiplierDelta": 0.25
+      },
+      {
+        "Id": "CarryingCapacity",
+        "MultiplierDelta": -0.5
+      }
+    ]
+  }
+}

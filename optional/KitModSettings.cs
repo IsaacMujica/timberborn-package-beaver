@@ -39,17 +39,25 @@ namespace BeaverKit.Settings
 
         public ModSetting<bool> Portraits { get; } = Switch(nameof(Portraits));
 
+        public ModSetting<bool> Photos { get; } = Switch(nameof(Photos));
+
         public ModSetting<bool> KeepFur { get; } = Switch(nameof(KeepFur));
 
         public ModSetting<bool> Family { get; } = Switch(nameof(Family));
 
         public ModSetting<bool> FamilyPanel { get; } = Switch(nameof(FamilyPanel));
 
+        public ModSetting<bool> FoldNeeds { get; } = Switch(nameof(FoldNeeds));
+
         public ModSetting<bool> Habits { get; } = Switch(nameof(Habits));
 
         public ModSetting<bool> Bonuses { get; } = Switch(nameof(Bonuses));
 
         public ModSetting<bool> Moves { get; } = Switch(nameof(Moves));
+
+        public ModSetting<bool> Moments { get; } = Switch(nameof(Moments));
+
+        public ModSetting<bool> CalmWhenFast { get; } = Switch(nameof(CalmWhenFast));
 
         public ModSetting<bool> SkipFarHats { get; } = Switch(nameof(SkipFarHats));
 
@@ -62,7 +70,7 @@ namespace BeaverKit.Settings
 
         protected override void OnAfterLoad()
         {
-            foreach (var setting in new[] { Fur, Marks, Dye, Hats, Bodies, Portraits, KeepFur, Family, FamilyPanel, Habits, Bonuses, Moves, SkipFarHats }) setting.ValueChanged += (_, _) => Apply();
+            foreach (var setting in new[] { Fur, Marks, Dye, Hats, Bodies, Portraits, Photos, KeepFur, Family, FamilyPanel, FoldNeeds, Habits, Bonuses, Moves, Moments, CalmWhenFast, SkipFarHats }) setting.ValueChanged += (_, _) => Apply();
             HatDistance.ValueChanged += (_, _) => Apply();
             MemoryLimit.ValueChanged += (_, _) => Apply();
             Apply();
@@ -80,12 +88,16 @@ namespace BeaverKit.Settings
             KitSettings.Hats = Hats.Value;
             KitSettings.Bodies = Bodies.Value;
             KitSettings.Portraits = Portraits.Value;
+            KitSettings.Photos = Photos.Value;
             KitSettings.KeepFur = KeepFur.Value;
             KitSettings.Family = Family.Value;
             KitSettings.FamilyPanel = FamilyPanel.Value;
+            KitSettings.FoldNeeds = FoldNeeds.Value;
             KitSettings.Habits = Habits.Value;
             KitSettings.Bonuses = Bonuses.Value;
             KitSettings.Moves = Moves.Value;
+            KitSettings.Moments = Moments.Value;
+            KitSettings.CalmWhenFast = CalmWhenFast.Value;
             KitSettings.SkipFarHats = SkipFarHats.Value;
             KitSettings.HatDistance = System.Math.Clamp(HatDistance.Value, 20, 1000);
             KitSettings.MemoryLimit = System.Math.Clamp(MemoryLimit.Value, 32, 4096);

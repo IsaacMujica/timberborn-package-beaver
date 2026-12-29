@@ -1,0 +1,5 @@
+ID,Text,Comment
+BeaverKitSampleModels.Porter.Name,"Porterbot {0}",{0} stands for the serial number of the bot
+BeaverKitSampleModels.Porter.Title,"Porter",Behind the age in the panel
+BeaverKitSampleModels.Dasher.Name,"Dashbot {0}",{0} stands for the serial number of the bot
+BeaverKitSampleModels.Dasher.Title,"Dasher",Behind the age in the panel

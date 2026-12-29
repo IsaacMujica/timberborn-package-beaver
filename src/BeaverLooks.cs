@@ -116,10 +116,10 @@ namespace BeaverKit
             }
 
             var clothes = GetComponent<WorkerOutfitAttachmentVisualizer>();
-            if (clothes) clothes.AttachmentsUpdated += (_, _) => ShowWorn();
+            if (clothes) clothes.AttachmentsUpdated += (_, _) => WornChanged();
             // The outfit and the bag of haulers are two things of the game, and each changes by itself.
             var bag = GetComponent<BackpackCarrier>();
-            if (bag) bag.BackpackChanged += (_, _) => ShowWorn();
+            if (bag) bag.BackpackChanged += (_, _) => WornChanged();
             Show();
             // A mod that saves furs itself puts its own on at the same moment, before us or after us.
             _book.ShowAgain(this);
@@ -128,6 +128,7 @@ namespace BeaverKit
         public void DeleteEntity()
         {
             _ready = false;
+            Photos.Current?.Forget(this);
             _book.Leave(this);
             _painter.GiveBack(this);
             if (_body != null) _shop.TakeOff(_body);
@@ -174,12 +175,13 @@ namespace BeaverKit
                 // A look that fails is left out of the next try. There are never more tries than looks.
                 for (var tries = _book.All.Count; tries >= 0; tries--)
                 {
-                    Shown = LookRules.Decide(_book.All, _given, new Who(Seed, GetComponent<Character>().FirstName, Workplace, _kit, IsBot), KitSettings.IsOn);
+                    Shown = LookRules.Decide(_book.All, _given, new Who(Seed, GetComponent<Character>().FirstName, Workplace, _kit, IsBot, KitBeaver.Of(this)?.Kind), KitSettings.IsOn);
                     if (ShowFur() && ShowWorn() && ShowBody()) break;
                 }
 
                 ShowShade();
                 ShowSize();
+                Photos.Current?.Renew(this);
             }
             catch (Exception error)
             {
@@ -219,9 +221,17 @@ namespace BeaverKit
         {
             if (!_painter.TryPaint(this, _ownFur, Shown, _kit, out var picture)) return false;
             if (picture == _shownFur) return true;
-            GetComponent<CharacterMaterialModifier>().SetTexture(BaseMap, picture);
             _shownFur = picture;
+            if (picture != _ownFur) Patches.Use(typeof(OtherFurs));
+            GetComponent<CharacterMaterialModifier>().SetTexture(BaseMap, picture);
             return true;
+        }
+
+        /// <summary>Somebody painted this beaver. If it wasn't us, its marks are gone.</summary>
+        internal void HasNewFur(int property, Texture fur)
+        {
+            if (_ready && property == BaseMap && _shownFur && fur != _shownFur) _book.ShowAgain(this);
+            if (_ready && property == BaseMap) Photos.Current?.Renew(this);
         }
 
         /// <summary>The game's own colour is remembered at the first change, and comes back when no look asks for another.</summary>
@@ -241,6 +251,27 @@ namespace BeaverKit
             var model = GetComponent<CharacterModel>().Model;
             _ownSize ??= model.localScale;
             model.localScale = _ownSize.Value * (size ?? 1f);
+        }
+
+        private void WornChanged()
+        {
+            ShowWorn();
+            Photos.Current?.Renew(this);
+        }
+
+        /// <summary>The other body it wears now, if any.</summary>
+        internal Body Body => _body;
+
+        /// <summary>A hat too far from the player's camera isn't drawn, but for a picture it is.</summary>
+        internal void ShowFarHat(Stack<Action> undo)
+        {
+            foreach (var hat in new[] { _head.Far, _back.Far })
+            {
+                if (hat == null || hat.State == FarHats.Near) continue;
+                var state = hat.State;
+                undo.Push(() => hat.Set(state));
+                hat.Set(FarHats.Near);
+            }
         }
 
         /// <summary>False when a look failed on the way.</summary>
@@ -291,12 +322,9 @@ namespace BeaverKit
         private Thing Model(Worn worn, Spot spot)
         {
             if (!spot.Bone) throw new InvalidOperationException("this body has no bone for it");
-            var thing = _shop.MakeThing(worn.Model, spot.Bone);
+            var thing = MakeHeld(worn.Model, spot.Bone);
             thing.transform.SetLocalPositionAndRotation(worn.Position, Quaternion.Euler(worn.Rotation));
             thing.transform.localScale = Vector3.one * worn.Scale;
-            GetComponent<MaterialLightingRenderers>().CollectRenderers();
-            Patches.Use(typeof(Glowing));
-            _sharedPaints.Add(new SharedPaint(thing));
             return new Thing(thing.transform, show =>
             {
                 if (thing.activeSelf == show) return;
@@ -305,11 +333,29 @@ namespace BeaverKit
             });
         }
 
+        /// <summary>A model of a mod on this beaver, not shown yet.</summary>
+        internal GameObject MakeHeld(string model, Transform parent)
+        {
+            var thing = _shop.MakeThing(model, parent);
+            GetComponent<MaterialLightingRenderers>().CollectRenderers();
+            Patches.Use(typeof(Glowing));
+            _sharedPaints.Add(new SharedPaint(thing));
+            return thing;
+        }
+
         /// <summary>As the game does it for things on the bones: it lights them, and destroys their materials with the beaver.</summary>
         private void Adopt(GameObject thing)
         {
             GetComponent<EntityMaterials>().AddMaterials(thing);
             GetComponent<MaterialLightingRenderers>().CollectRenderers();
+        }
+
+        /// <summary>Before it is destroyed. The game walks through its list of materials each time it highlights the beaver, and stops at a part that is gone.</summary>
+        private void Disown(GameObject thing)
+        {
+            var (all, its) = (GetComponent<EntityMaterials>(), new List<Material>());
+            all.GetChildMaterials(thing.transform, its);
+            foreach (var material in its) all.DestroyMaterial(material);
         }
 
         /// <summary>
@@ -353,10 +399,42 @@ namespace BeaverKit
             }
         }
 
+        /// <summary>Takes off a body whose file has changed and throws it away. Show puts the new one on.</summary>
+        internal void Undress(string path)
+        {
+            foreach (var (key, body) in _bodies.Where(one => one.Value.Path == path).ToList())
+            {
+                if (_body == body)
+                {
+                    _shop.TakeOff(body);
+                    _body = null;
+                }
+
+                _bodies.Remove(key);
+                if (!body.Thing) continue;
+                Disown(body.Thing);
+                // It goes only at the end of the frame, and the game's list of what to light mustn't have it then.
+                body.Thing.transform.SetParent(null);
+                GetComponent<MaterialLightingRenderers>().CollectRenderers();
+                UnityEngine.Object.Destroy(body.Thing);
+            }
+        }
+
         private Body MakeBody(Look look, string path)
         {
             var model = GetComponent<CharacterModel>().Model;
-            var body = _shop.Make(path, model, _skin.Where(part => part && part.transform.IsChildOf(model)).ToList());
+            var body = _shop.Make(path, this, model, _skin.Where(part => part && part.transform.IsChildOf(model)).ToList(), _kit, _kit && look.KitBody == look.Body, look.BodyPicture != null);
+            body.Appeared = () =>
+            {
+                GetComponent<HighlightableObject>().UpdateColorAndHighlight();
+                Photos.Current?.Renew(this);
+            };
+            body.Failed = error =>
+            {
+                if (_body == body) _body = null;
+                _book.Fail(look, "body", error);
+                Show();
+            };
             try
             {
                 if (look.BodyPicture != null)
@@ -371,6 +449,7 @@ namespace BeaverKit
             }
             catch
             {
+                Disown(body.Thing);
                 UnityEngine.Object.Destroy(body.Thing);
                 throw;
             }

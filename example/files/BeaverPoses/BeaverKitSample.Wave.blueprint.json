@@ -1,0 +1,42 @@
+{
+  "BeaverPoseSpec": {
+    "Id": "BeaverKitSample.Wave",
+    "From": "Walking",
+    "Seconds": 2,
+    "Shakes": 5,
+    "Keys": [
+      {
+        "At": 0
+      },
+      {
+        "At": 0.25,
+        "RightHand": {
+          "On": "Chest",
+          "X": 0.235,
+          "Y": 0.21,
+          "Z": -0.065,
+          "ShakeX": 0.045
+        },
+        "Head": {
+          "Turn": 14
+        }
+      },
+      {
+        "At": 0.75,
+        "RightHand": {
+          "On": "Chest",
+          "X": 0.235,
+          "Y": 0.21,
+          "Z": -0.065,
+          "ShakeX": 0.045
+        },
+        "Head": {
+          "Turn": 14
+        }
+      },
+      {
+        "At": 1
+      }
+    ]
+  }
+}

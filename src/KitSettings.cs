@@ -7,9 +7,9 @@ namespace BeaverKit
     {
         internal const int UsualMemoryLimit = 256;
 
-        internal static bool Fur = true, Marks = true, Dye = true, Hats = true, Bodies = true, Portraits = true, KeepFur = true;
+        internal static bool Fur = true, Marks = true, Dye = true, Hats = true, Bodies = true, Portraits = true, Photos = true, KeepFur = true;
 
-        internal static bool Family = true, FamilyPanel = true, Habits = true, Bonuses = true, Moves = true;
+        internal static bool Family = true, FamilyPanel = true, FoldNeeds = true, Habits = true, Bonuses = true, Moves = true, Moments = true, CalmWhenFast = true;
 
         internal const int UsualHatDistance = 90;
 

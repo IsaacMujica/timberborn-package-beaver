@@ -31,11 +31,14 @@ namespace BeaverKit
         private Task<(Plain.Vector3[] Moved, Plain.Quaternion[] Turned)> _work;
         private Texture _like;
         private int _corners, _frames, _stockFrames;
+        private float _stockSpeed;
         private bool _asked, _failed, _over;
 
         /// <summary>`stock` is the game's clip it is made from, and `when` are the switches that play ours.</summary>
         protected MadeClip(string name, string stock, string rest, string parameter, params (string Name, bool On)[] when) =>
             (_name, _stock, _rest, _parameter, _when) = (name, stock, rest, parameter, when);
+
+        internal string Name => _name;
 
         internal string Switch => _parameter;
 
@@ -45,10 +48,16 @@ namespace BeaverKit
         protected abstract string WithoutIt { get; }
 
         /// <summary>Not on the main thread: only numbers, nothing of the game. Nulls when the body isn't the one it knows.</summary>
-        protected abstract (Plain.Vector3[] Moved, Plain.Quaternion[] Turned) Make(Plain.Vector3[] rest, Plain.Quaternion[] flat, Plain.Vector3[] moved, Plain.Quaternion[] turned);
+        protected abstract (Plain.Vector3[] Moved, Plain.Quaternion[] Turned) Make(Plain.Vector3[] rest, Plain.Quaternion[] flat, Plain.Vector3[] moved, Plain.Quaternion[] turned, int[] triangles, float stockSpeed);
 
         /// <summary>Where a thing that hangs on the beaver is in a frame of ours: the hat, the backpack.</summary>
         protected abstract (Plain.Vector3 Place, Plain.Quaternion Turn) Hang(string part, int frame, Plain.Vector3 place, Plain.Quaternion turn);
+
+        /// <summary>Set for a clip that plays over whatever the game's own state asks for, such as walking: it plays exactly when the game's clip would.</summary>
+        protected virtual bool OnlyWithStock => false;
+
+        /// <summary>How fast it plays and if it starts again, or null for the same as the game's clip.</summary>
+        protected virtual (float Speed, bool Looped)? Pace(int frames, int stockFrames, float stockSpeed, float length) => null;
 
         protected virtual (int First, int Second, float Part) Between(int frame, int stockFrames) => (frame, frame, 0f);
 
@@ -62,7 +71,7 @@ namespace BeaverKit
                 var control = beaver.AllComponents.Single(_hidden.Control.IsInstanceOfType);
                 if (_have.Contains(control)) return true;
                 var animator = (Component)_hidden.AnimatorOf.GetValue(control);
-                if (!_asked) Ask(animator);
+                if (!_asked) Ask(control, animator);
                 if (_body == null && _work?.IsCompleted == true) Finish(animator);
                 if (_body == null) return false;
                 Give(control, animator);
@@ -76,11 +85,20 @@ namespace BeaverKit
             }
         }
 
+        /// <summary>The part of the model that the clip moves, or null before the beaver has the clip.</summary>
+        internal Transform BodyOf(BaseComponent beaver)
+        {
+            var control = beaver.AllComponents.Single(_hidden.Control.IsInstanceOfType);
+            var parts = ((Component)_hidden.AnimatorOf.GetValue(control)).GetComponentsInChildren(_hidden.BodyUpdater, true);
+            return parts.FirstOrDefault(part => _hidden.ClipsOf(part)?.Contains(_name) == true)?.transform;
+        }
+
         public void Dispose()
         {
             _over = true;
             foreach (var picture in _pictures) UnityEngine.Object.Destroy(picture);
             _pictures.Clear();
+            BentClips.Remove(_name);
         }
 
         private void Fail(string why)
@@ -89,16 +107,18 @@ namespace BeaverKit
             if (!_over) Log.Once($"no animation {_name}, {WithoutIt}: {why}");
         }
 
-        private void Ask(Component animator)
+        private void Ask(object control, Component animator)
         {
             _asked = true;
+            _stockSpeed = _hidden.SpeedOf(_hidden.StatesOf.GetValue(control), _stock);
             if (!SystemInfo.supportsAsyncGPUReadback) throw new NotSupportedException("the graphics card can't give pictures back");
             foreach (var part in animator.GetComponentsInChildren(_hidden.BodyUpdater, true))
             {
-                var clips = (IDictionary)_hidden.BodyClips.GetValue(part);
-                if (!clips.Contains(_stock) || !clips.Contains(_rest)) continue;
+                var clips = _hidden.ClipsOf(part);
+                if (clips == null || !clips.Contains(_stock) || !clips.Contains(_rest)) continue;
                 var (stock, rest) = (clips[_stock], clips[_rest]);
-                var corners = part.GetComponent<MeshFilter>().sharedMesh.vertices;
+                var mesh = part.GetComponent<MeshFilter>().sharedMesh;
+                var (corners, triangles) = (mesh.vertices, mesh.triangles);
                 Texture moved = _hidden.Offsets(stock), turned = _hidden.Rotations(stock), flat = _hidden.Rotations(rest);
                 if (moved.width != corners.Length || flat.width != corners.Length) throw new InvalidOperationException("the clip and the body don't fit together");
                 var answers = new Plain.Vector4[3][];
@@ -116,7 +136,7 @@ namespace BeaverKit
                     {
                         if (request.hasError) throw new InvalidOperationException("the graphics card gave no picture back");
                         answers[place] = Numbers(request.GetData<ushort>());
-                        if (--left == 0) Start(corners.Select(To).ToArray(), answers);
+                        if (--left == 0) Start(corners.Select(To).ToArray(), triangles, answers);
                     }
                     catch (Exception error)
                     {
@@ -128,7 +148,7 @@ namespace BeaverKit
             throw new InvalidOperationException("this body has no clip " + _stock);
         }
 
-        private void Start(Plain.Vector3[] rest, Plain.Vector4[][] answers)
+        private void Start(Plain.Vector3[] rest, int[] triangles, Plain.Vector4[][] answers)
         {
             _corners = rest.Length;
             _stockFrames = answers[0].Length / _corners;
@@ -136,7 +156,7 @@ namespace BeaverKit
             {
                 var moved = answers[0].Select(one => new Plain.Vector3(one.X, one.Y, one.Z)).ToArray();
                 // The rest pose is the same in every frame of its clip, so the first one is enough.
-                return Make(rest, answers[2].Take(rest.Length).Select(Turn).ToArray(), moved, answers[1].Select(Turn).ToArray());
+                return Make(rest, answers[2].Take(rest.Length).Select(Turn).ToArray(), moved, answers[1].Select(Turn).ToArray(), triangles, _stockSpeed);
             });
         }
 
@@ -148,8 +168,8 @@ namespace BeaverKit
             _frames = moved.Length / _corners;
             foreach (var part in animator.GetComponentsInChildren(_hidden.BoneUpdater, true))
             {
-                var clips = (IDictionary)_hidden.BoneClips.GetValue(part);
-                if (!clips.Contains(_stock)) continue;
+                var clips = _hidden.ClipsOf(part);
+                if (clips == null || !clips.Contains(_stock)) continue;
                 var name = part.gameObject.name;
                 _bones[name] = _hidden.NewBoneClip(_name, clips[_stock], _frames, Between, (frame, place, turn) =>
                 {
@@ -158,6 +178,7 @@ namespace BeaverKit
                 });
             }
 
+            BentClips.Add(_name, _stock, moved);
             _body = _hidden.NewBodyClip(_name, _frames, _corners, Picture(moved.Select(one => new Plain.Vector4(one, 0f))),
                 Picture(turned.Select(one => new Plain.Vector4(one.X, one.Y, one.Z, one.W))));
         }
@@ -167,20 +188,20 @@ namespace BeaverKit
             _entry ??= _hidden.NewEntry(_name, ((IDictionary)_hidden.Entries.GetValue(animator))[_stock], (float)_frames / _stockFrames);
             foreach (var part in animator.GetComponentsInChildren(_hidden.BodyUpdater, true))
             {
-                var clips = (IDictionary)_hidden.BodyClips.GetValue(part);
-                if (clips.Contains(_stock) && part.GetComponent<MeshFilter>().sharedMesh.vertexCount == _corners) clips[_name] = _body;
+                var clips = _hidden.ClipsOf(part);
+                if (clips != null && clips.Contains(_stock) && part.GetComponent<MeshFilter>().sharedMesh.vertexCount == _corners) clips[_name] = _body;
             }
 
             foreach (var part in animator.GetComponentsInChildren(_hidden.BoneUpdater, true))
             {
-                if (_bones.TryGetValue(part.gameObject.name, out var bone)) ((IDictionary)_hidden.BoneClips.GetValue(part))[_name] = bone;
+                if (_bones.TryGetValue(part.gameObject.name, out var bone) && _hidden.ClipsOf(part) is { } clips) clips[_name] = bone;
             }
 
             ((IDictionary)_hidden.Entries.GetValue(animator))[_name] = _entry;
             ((IList)_hidden.EntryList.GetValue(animator)).Add(_entry);
             // The state is added last: until now nothing has asked for the clip.
             var states = _hidden.StatesOf.GetValue(control);
-            if (!_states.TryGetValue(states, out var longer)) _states[states] = longer = _hidden.WithState(states, _stock, _name, _parameter, _when);
+            if (!_states.TryGetValue(states, out var longer)) _states[states] = longer = _hidden.WithState(states, _stock, _name, _parameter, OnlyWithStock, Pace(_frames, _stockFrames, _stockSpeed, _hidden.LengthOf(_entry)), _when);
             ((IDictionary)_hidden.Switches.GetValue(control))[_parameter] = false;
             _hidden.StatesOf.SetValue(control, longer);
         }
@@ -245,6 +266,20 @@ namespace BeaverKit
                 EntryList = Field(animator, "_animations");
             }
 
+            private static Hidden _known;
+
+            /// <summary>For those who don't make a clip of their own.</summary>
+            internal static Hidden Get() => _known ??= new Hidden();
+
+            /// <summary>Null for a part that has never been switched on, such as a new body that still waits for its file: the game reads its clips only then.</summary>
+            internal IDictionary ClipsOf(Component part) => (IDictionary)(BodyUpdater.IsInstanceOfType(part) ? BodyClips : BoneClips).GetValue(part);
+
+            /// <summary>All of a list of clips. Cast and LINQ would ask the list as a generic one, which gives pairs of another kind.</summary>
+            internal static IEnumerable<(string Name, object Clip)> Entered(IDictionary clips)
+            {
+                foreach (DictionaryEntry one in clips) yield return ((string)one.Key, one.Value);
+            }
+
             internal Texture Offsets(object clip) => (Texture)Get(clip, "Offsets");
 
             internal Texture Rotations(object clip) => (Texture)Get(clip, "Rotations");
@@ -253,6 +288,15 @@ namespace BeaverKit
 
             /// <summary>`longer` is how much longer it takes than the clip that it is made like.</summary>
             internal object NewEntry(string name, object like, float longer) => Activator.CreateInstance(_entry, name, (float)Get(like, "Length") * longer);
+
+            internal object NewEntry(string name, float seconds) => Activator.CreateInstance(_entry, name, seconds);
+
+            internal float LengthOf(object entry) => (float)Get(entry, "Length");
+
+            internal float SpeedOf(object spec, string clip) => (float)Get(StateOf(spec, clip), "Speed");
+
+            private static object StateOf(object spec, string clip) => ((IEnumerable)Get(spec, "AnimatorStates")).Cast<object>()
+                .FirstOrDefault(state => (string)Get(state, "AnimationName") == clip && ((IEnumerable)Get(state, "Conditions")).Cast<object>().Any()) ?? throw new InvalidOperationException("nothing plays the clip " + clip);
 
             /// <summary>`from` tells which two frames of the game's clip a frame of ours lies between, `bend` where it hangs in ours.</summary>
             internal object NewBoneClip(string name, object like, int count, Func<int, int, (int First, int Second, float Part)> from, Func<int, Vector3, Quaternion, (Vector3, Quaternion)> bend)
@@ -272,19 +316,20 @@ namespace BeaverKit
             }
 
             /// <summary>A copy of the list with one more switch and one more state. The game asks the last state first, so ours goes before its own.</summary>
-            internal object WithState(object spec, string stock, string clip, string parameter, params (string Name, bool On)[] when)
+            internal object WithState(object spec, string stock, string clip, string parameter, bool onlyWithStock, (float Speed, bool Looped)? pace, params (string Name, bool On)[] when)
             {
                 var states = Get(spec, "AnimatorStates");
-                var like = ((IEnumerable)states).Cast<object>().First(state => (string)Get(state, "AnimationName") == stock && ((IEnumerable)Get(state, "Conditions")).Cast<object>().Any());
+                var like = StateOf(spec, stock);
                 var conditions = Get(like, "Conditions");
                 var one = ((IEnumerable)conditions).Cast<object>().First();
-                var ours = Call(conditions, "Clear");
+                var ours = onlyWithStock ? conditions : Call(conditions, "Clear");
                 foreach (var (name, on) in when)
                 {
                     ours = Method(ours.GetType(), "Add", _condition).Invoke(ours, new[] { Copy(one, ("ParameterName", name), ("MustBeTrue", on)) });
                 }
 
                 var state = Copy(like, ("StateName", parameter), ("AnimationName", clip), ("Conditions", ours));
+                if (pace is { } own) state = Copy(state, ("Speed", own.Speed), ("Looped", own.Looped));
                 var parameters = Get(spec, "BoolParameters");
                 return Copy(spec, ("BoolParameters", Method(parameters.GetType(), "Add", typeof(string)).Invoke(parameters, new object[] { parameter })),
                     ("AnimatorStates", Method(states.GetType(), "Add", _state).Invoke(states, new[] { state })));

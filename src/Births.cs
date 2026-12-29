@@ -11,6 +11,7 @@ using Timberborn.InventorySystem;
 using Timberborn.Persistence;
 using Timberborn.Reproduction;
 using Timberborn.TemplateSystem;
+using Timberborn.Workshops;
 using Timberborn.WorldPersistence;
 
 namespace BeaverKit
@@ -34,11 +35,14 @@ namespace BeaverKit
 
         internal static string BotMaker { get; set; }
 
+        /// <summary>The recipe that this bot was made with.</summary>
+        internal static string BotRecipe { get; set; }
+
         internal static void Clear()
         {
             Current = null;
             _cameHome = null;
-            BotMaker = null;
+            BotMaker = BotRecipe = null;
         }
 
         internal void WriteTo(Person person)
@@ -145,9 +149,14 @@ namespace BeaverKit
         {
             private static MethodBase TargetMethod() => AccessTools.DeclaredMethod(Type.GetType("Timberborn.BotUpkeep.BotManufactory, Timberborn.BotsUpkeep", true), "OnProductionFinished");
 
-            private static void Prefix(BaseComponent __instance) => Births.BotMaker = __instance.GetComponent<TemplateSpec>()?.TemplateName;
+            private static void Prefix(BaseComponent __instance)
+            {
+                Births.BotMaker = __instance.GetComponent<TemplateSpec>()?.TemplateName;
+                var works = __instance.GetComponent<Manufactory>();
+                Births.BotRecipe = works ? works.CurrentRecipe?.Id : null;
+            }
 
-            private static void Finalizer() => Births.BotMaker = null;
+            private static void Finalizer() => Births.BotMaker = Births.BotRecipe = null;
         }
     }
 

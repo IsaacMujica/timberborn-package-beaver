@@ -7,6 +7,7 @@ Most of it needs no code: you write normal blueprint files, as everywhere in Tim
 | You want to | Use | Without code |
 |---|---|---|
 | Change how they look: fur, marks, dye, hats, things on the back, another body, portraits. Bots too | `Looks` | yes, a `BeaverLookSpec` file |
+| Give them a new model that does all animations of the game | a `.glb` file in `BeaverModels` | yes, see `WORKSHOP.md` and `MODELS.md` |
 | Let them do something by themselves | `Habits` | yes, a `BeaverRuleSpec` file |
 | Make some faster, stronger, longer living | `Bonuses` | yes, a `BeaverRuleSpec` file |
 | Keep something about each beaver in the save | `Memory` | |
@@ -15,10 +16,12 @@ Most of it needs no code: you write normal blueprint files, as everywhere in Tim
 | Say who works, when, and how dangerous it is | `Work` | a shorter shift, injuries: yes |
 | Read or fill needs, read the wellbeing | `Needs` | needs off: yes |
 | Play animations, put a body on a seat or a boat | `Moves` | as a habit: yes |
+| Make new animations: wave, yawn, limp, hold a cup, for beavers and bots, and say when they play | `Poses` | yes, `BeaverPoseSpec` and `BeaverMomentSpec` files, see `POSES.md` |
+| Make new kinds of bots: a body, a name, speed, load and needs of their own | `Bots` | yes, `BotKindSpec` files, see `BOTS.md` |
 | Give them something to do at your building: scratch, bathe, wallow, sweat, eat | `BeaverActionSpec` | yes, that file is all |
 | Show a line or a title in the beaver's panel | `Panel` | a title: yes |
 
-This is the guide for version 0.9 (`Looks.ApiVersion` 6). New in it: things on the back, looks and rules for bots, `SetShown`, life stories, causes of death, beavers from the same pod, and who made a bot.
+This is the guide for version 0.14 (`Looks.ApiVersion` 10). New in it: the picture in the panel is a photo of the beaver itself, so your looks show there without any work. New in 0.13: kinds of bots (`BOTS.md`), new models for bots, and the line `Kinds`. New in 0.12: a workshop window in the game for models and animations (`WORKSHOP.md`), and animals that don't stand like a beaver. New in 0.11: a new model for beavers is one `.glb` file (`MODELS.md`). New in 0.10: your own animations and when they play (`POSES.md`), `Chance` and `InTurns` for actions, and `Moves.Push`.
 
 # Looks
 
@@ -32,7 +35,7 @@ This is the guide for version 0.9 (`Looks.ApiVersion` 6). New in it: things on t
 | Hat | A thing on the head, adults only | As for fur, but the hat of a beaver's job always shows first |
 | Back | A thing on the back, such as a cape or a quiver, adults only | As for fur, but what the game puts there always shows first: the bags of haulers and gatherers, and the builder's hammer |
 | Body | Another model in place of the beaver's own | As for fur |
-| Portrait | The picture in the beaver's panel | As for fur. A contaminated beaver keeps the game's green one |
+| Portrait | The picture in the beaver's panel. Without one, Package Beaver takes a photo of the beaver with all its looks on, bots too, in the light of the game's day | As for fur. A contaminated beaver keeps the game's green one |
 
 Marks, dye and shade cover the fur only. Work clothes and bandages stay as they are and lie on top.
 
@@ -62,6 +65,7 @@ Pictures are paths from your mod's root without the ending, so this one is `MyMo
 | `Id` | Unique name. Start it with your mod's name. No `\|` in it. It is saved, so never change it | needed |
 | `Factions` | `Folktails`, `IronTeeth` or a modded one | all |
 | `Age` | `Adult`, `Kit` or `Bot` | adults and kits, where there is something to show. Never bots |
+| `Kinds` | Kinds of bots by their `Id`, see `BOTS.md`. Then the look is for bots, and `Age` can be left out | every bot, with `"Age": "Bot"` |
 | `Chance` | 0 to 1. The same beaver always gets the same answer, so nothing changes at the next load | 1 with `Names`, `Workplaces` or `NoJob`. Otherwise 0: only code gives it |
 | `Names` | Beavers with one of these names. Capitals don't matter | any |
 | `Workplaces` | Template names, such as `Inventor.Folktails`. Shown while the beaver works there | any |
@@ -117,7 +121,7 @@ Keep everything a little behind that line. The game's own bags are there for `Ba
 }
 ```
 
-**Another body.** `Body` is the path of a blueprint file of your mod, with the ending `.blueprint`, such as `MyMod/MyMod.Mouse.blueprint`:
+**Another body.** The easy way is one `.glb` file: see `MODELS.md`. It brings no animations, because the game's are copied to it. The rest of this part is for a model made with the game's own tools. `Body` then is the path of a blueprint file of your mod, with the ending `.blueprint`, such as `MyMod/MyMod.Mouse.blueprint`:
 
 ```json
 {
@@ -135,7 +139,7 @@ Keep everything a little behind that line. The game's own bags are there for `Ba
 - **Cost.** Each one is a second animated model, so give it to some beavers, not to all.
 - The model's materials must be ones that the faction in play has. A wrong name switches the look off.
 
-**Bots.** `"Age": "Bot"` makes a look for bots only. They have the same two bones, but another shape and no fur, and a hat made for beavers sits tipped back on them, so give it a rotation of its own: `Dye`, `Shade`, `Size`, `Hat` and `Back` work at once, a `Mark` or `Fur` needs a picture made for the body of that faction's bot, and there are no portraits. Try each one in the game. For a look from code, call `Looks.AllowBots(id)` after you added it.
+**Bots.** `"Age": "Bot"` makes a look for bots only. A `Body` from a `.glb` file works as for beavers (`MODELS.md`). They have the same two bones, but another shape and no fur, and a hat made for beavers sits tipped back on them, so give it a rotation of its own: `Dye`, `Shade`, `Size`, `Hat` and `Back` work at once, a `Mark` or `Fur` needs a picture made for the body of that faction's bot, and a portrait of your own does nothing: their picture is always a photo. Try each one in the game. For a look from code, call `Looks.AllowBots(id)` after you added it.
 
 ### 2. Code
 
@@ -189,7 +193,7 @@ For everything that some beavers are like or do, without code. One file per rule
 }
 ```
 
-`Id`, `Factions`, `Age`, `Chance`, `Names`, `Workplaces` and `NoJob` are as for looks, but a rule without any line about who is for every beaver. Bots follow only rules with `"Age": "Bot"`, and only what a bot has: bonuses, the needs of bots, and habits with an animation of their own body.
+`Id`, `Factions`, `Age`, `Kinds`, `Chance`, `Names`, `Workplaces` and `NoJob` are as for looks, but a rule without any line about who is for every beaver. Bots follow only rules with `"Age": "Bot"` or `Kinds`, and only what a bot has: bonuses, the needs of bots, and habits with an animation of their own body.
 
 | Line | Meaning |
 |---|---|
@@ -306,7 +310,9 @@ Put it in your mod as `BeaverActions/YourMod.ScratchPosts.blueprint.json`.
 - `Buildings`: template names. `Gym` is for every faction, `Gym.Folktails` for one.
 - `Slot`: the `SlotKeyword` of the places, as in your `TransformSlotInitializerSpec`. Left out, it is for all places of the building.
 - `Stay`: only for a building with a store that beavers eat or drink from. There a portion is gone the moment they arrive, so they would leave before you see them eat. With `"Stay": 0.26` they stay at their place for that many hours after each portion, here one run of `Eat` (5 seconds at normal speed). At most 0.5. What a portion gives is the game's own; a meal takes a bit longer, so let the building hold enough beavers. While they wait, their place is taken.
-- `Action`: one of these.
+- `Action`: one of these, or the `Id` of a pose of your own (`POSES.md`) that isn't from `Walking`.
+- `Chance`: above 0 and up to 1, rolled for each visit. The others do what an earlier file says, or the game's own animation. So several files for one place give a mix.
+- `InTurns`: true lets every second beaver of the building start half a round later, so two who sit together take turns, for example when they talk.
 
 | Action | What the beaver does | Good stock `Animation` for the same place | Where the place should be |
 |---|---|---|---|
@@ -320,13 +326,15 @@ All numbers are tiles from the place, and the beaver looks along its +z side. Ad
 
 The stock `Animation` in your building's file is what players see without Package Beaver, when they switch these animations off, and for the first moment. So choose one that fits. Without Package Beaver the game leaves this file alone, with one line in the log, so your mod doesn't have to require Package Beaver. List it under `OptionalMods`.
 
-There is no model or clip to make: Package Beaver bends the game's own beaver when the first one arrives. If two files are for the same place, the last one counts.
+There is no model or clip to make: Package Beaver bends the game's own beaver when the first one arrives. If two files are for the same place, the last one that wants the visit counts.
 
 # Moves and Panel
 
 `Moves.Place(beaver, owner, transform, animation)` puts a body on a seat, a sled or a boat until `Free`, also a dead one. It isn't saved. `Moves.Face(beaver, point)` turns it, and `Moves.Has(beaver, animation)` asks first. A name that a body doesn't have gives one line in the log and nothing else.
 
 `Moves.Pull(beaver, owner, vehicle, ropeLength)` lets a beaver pull your cart or sled until `StopPulling`. The vehicle is a Transform of yours: it follows as on a rope of that many tiles, with its +z side to the beaver, and an adult leans forward with both arms back at the sides. Let the shafts or ropes of your model end at the hands: .14 to each side, .21 high and .08 behind the beaver, so at z = ropeLength - .08 of the vehicle. Kits and bots walk as usual in front of it. You send the beaver where it should go; Package Beaver only moves the vehicle and the body. It isn't saved, so pull again after loading. The animation is made from the game's own walk when somebody pulls for the first time; if the game changes its beaver, the vehicle still follows and the beaver just walks. It ends by itself when the beaver dies or a kit grows up, and while one mod pulls, another can't use `Place` on that beaver. The code sample has a sled to copy from (`Sleds.cs`): select a beaver and press "give the selected beaver or bot a sled to pull" in the developer panel.
+
+`Moves.Push(beaver, owner, vehicle, ahead)` is the same for a wheelbarrow: its pivot stays `ahead` tiles (.6) in front of the beaver, and its +z side points away from it. While it walks, the beaver holds both hands out. Let the handles of your model end there: for an adult .12 to each side, .22 high and .27 in front of the beaver; for a kit .07, .19 and .15; for a bot .12, .21 and .29. `StopPulling` ends it.
 
 `Panel.Add(id, beaver => text)` adds a line to the box that all mods share in the beaver's panel. Null gives no line. `Panel.AddTitle(id, beaver => text)` puts a short title behind the age: "Age: 12 · Keystone". It is asked every frame while the panel is open.
 
@@ -339,6 +347,6 @@ There is no model or clip to make: Package Beaver bends the game's own beaver wh
 - **A missing mod**: what was given stays in the save and shows again when your mod is back. Without Package Beaver the save loads with stock beavers.
 - **Bobingabout Script Pack** keeps furs by itself. When its scripts are there, also inside another mod, Package Beaver leaves the plain fur to them. Marks and dyes go on top of the fur that they give, also after a beaver gets a new name.
 - **Two mods want the same**: the page of Package Beaver in Mod Settings lists it for the open town, with the name of the mod that shows and the one that gives way. A look from code is listed under the first word of its id.
-- **To test**: developer mode has five buttons that start with "Package Beaver".
+- **To test**: developer mode has six buttons that start with "Package Beaver".
 
 Not in this version: hats and things on the back for kits, whose bodies have no such bones; things on other places than head and back; and a panel for the player to choose looks.

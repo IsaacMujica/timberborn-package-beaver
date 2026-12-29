@@ -7,16 +7,17 @@ namespace BeaverKit
     /// <summary>What the rules need to know about one beaver.</summary>
     internal readonly struct Who
     {
-        internal readonly string Seed, Name, Workplace;
+        internal readonly string Seed, Name, Workplace, Kind;
         internal readonly bool Kit, Bot;
 
-        internal Who(string seed, string name, string workplace, bool kit, bool bot = false)
+        internal Who(string seed, string name, string workplace, bool kit, bool bot = false, string kind = null)
         {
             Seed = seed;
             Name = name;
             Workplace = workplace;
             Kit = kit;
             Bot = bot;
+            Kind = kind;
         }
     }
 

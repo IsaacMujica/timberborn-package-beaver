@@ -1,0 +1,29 @@
+{
+  "BotKindSpec": {
+    "Id": "BeaverKitSampleModels.Porter",
+    "Factions": [
+      "Folktails"
+    ],
+    "Makers": [
+      "BotAssembler"
+    ],
+    "Chance": 0.5,
+    "NameLocKey": "BeaverKitSampleModels.Porter.Name"
+  },
+  "BeaverLookSpec": {
+    "Body": "BeaverModels/Porter.glb"
+  },
+  "BeaverRuleSpec": {
+    "TitleLocKey": "BeaverKitSampleModels.Porter.Title",
+    "Bonuses": [
+      {
+        "Id": "CarryingCapacity",
+        "MultiplierDelta": 0.5
+      },
+      {
+        "Id": "MovementSpeed",
+        "MultiplierDelta": -0.15
+      }
+    ]
+  }
+}

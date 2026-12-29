@@ -9,7 +9,7 @@ namespace BeaverKit
     /// the breathing, and adds arms, head and body of its own. Only numbers, so it can be checked without the game. The model looks to +z, +y is up, its
     /// feet are at 0, and "right" is the +x side. All lengths are those of an adult; a kit is <see cref="Body.Scale"/> as big.
     /// </summary>
-    internal sealed class ActionPose
+    internal sealed partial class ActionPose
     {
         private const float Degree = MathF.PI / 180f;
 
@@ -31,14 +31,16 @@ namespace BeaverKit
         };
 
         private readonly Func<float, Body, Wish> _at;
+        private readonly bool _ofFile;
 
-        private ActionPose(string name, string stock, string stockSwitch, int frames, Func<float, Body, Wish> at)
+        internal ActionPose(string name, string stock, string stockSwitch, int frames, Func<float, Body, Wish> at, bool ofFile = false)
         {
             Name = name;
             Stock = stock;
             StockSwitch = stockSwitch;
             Frames = frames;
             _at = at;
+            _ofFile = ofFile;
         }
 
         internal string Name { get; }
@@ -52,33 +54,39 @@ namespace BeaverKit
 
         /// <summary>
         /// The new clip, frame after frame, or null when this isn't a body that the numbers here were made for. `moved` holds how far each corner is from its
-        /// rest place in the game's clip and `turned` how its surface is turned; `flat` is the turn in the rest pose.
+        /// rest place in the game's clip and `turned` how its surface is turned; `flat` is the turn in the rest pose. `only` makes a single frame, for someone who drags a hand.
         /// </summary>
-        internal Made Make(Vector3[] rest, Quaternion[] flat, Vector3[] moved, Quaternion[] turned)
+        internal Made Make(Vector3[] rest, Quaternion[] flat, Vector3[] moved, Quaternion[] turned, int[] triangles = null, float stockSpeed = 1f, int? only = null)
         {
             var count = rest.Length;
             if (count == 0 || flat.Length != count || moved.Length != turned.Length || moved.Length < count || moved.Length % count != 0) return null;
-            var body = Body.Of(rest);
+            var body = Body.Of(rest, triangles);
             if (body == null) return null;
             var stockFrames = moved.Length / count;
-            var made = new Made(new Vector3[Frames * count], new Quaternion[Frames * count], new Bend[Frames]);
+            var frames = only == null ? Frames : 1;
+            var made = new Made(new Vector3[frames * count], new Quaternion[frames * count], new Bend[frames]);
             var places = new Vector3[count];
             var turns = new Quaternion[count];
-            for (var frame = 0; frame < Frames; frame++)
+            Below below = null;
+            for (var frame = 0; frame < frames; frame++)
             {
-                var (first, second, part) = Between(frame, stockFrames);
+                var at = only ?? frame;
+                var (first, second, part) = Between(at, stockFrames, stockSpeed);
                 for (var k = 0; k < count; k++)
                 {
                     places[k] = rest[k] + Vector3.Lerp(moved[first * count + k], moved[second * count + k], part);
                     turns[k] = Quaternion.Lerp(turned[first * count + k], turned[second * count + k], part);
                 }
 
-                var wish = _at((float)frame / Frames, body);
-                var bend = made.Bends[frame] = new Bend(body, wish, body.Torso.In(rest, flat, places, turns), body.Skull.In(rest, flat, places, turns));
+                var wish = _at((float)at / Frames, body);
+                if (wish.Below != null) below ??= new Below(body, rest, moved);
+                if (wish.Below != null) below.Bend(wish.Below, places, turns);
+                var bend = made.Bends[frame] = new Bend(body, wish, body.Torso.In(rest, flat, places, turns), body.Skull.In(rest, flat, places, turns),
+                    wish.RightFree > 0f ? body.RightHand.In(rest, flat, places, turns) : default, wish.LeftFree > 0f ? body.LeftHand.In(rest, flat, places, turns) : default);
                 for (var k = 0; k < count; k++)
                 {
-                    var (at, way) = bend.Corner(rest[k], places[k], turns[k], flat[k], body.Arm[k], body.Head[k], body.Upper[k]);
-                    made.Moved[frame * count + k] = at - rest[k];
+                    var (place, way) = bend.Corner(rest[k], places[k], turns[k], flat[k], body.Arm[k], body.Lower[k], body.Head[k], body.Upper[k]);
+                    made.Moved[frame * count + k] = place - rest[k];
                     made.Turned[frame * count + k] = way;
                 }
             }
@@ -86,11 +94,19 @@ namespace BeaverKit
             return made;
         }
 
+        /// <summary>
+        /// How many times the game's clip runs in one round of ours. A pose from a file counts in seconds, so there the speed at which the game plays its clip
+        /// matters. Our own poses are played as fast as the game's clip, which makes up for it.
+        /// </summary>
+        internal int Rounds(int stockFrames, float stockSpeed) => Math.Max(1, (int)MathF.Round(Frames * (_ofFile ? stockSpeed : 1f) / stockFrames));
+
+        /// <summary>How fast a clip of ours over walking has to play so that the feet keep their pace.</summary>
+        internal float StepSpeed(int stockFrames, float stockSpeed) => stockSpeed * Frames / (stockFrames * Rounds(stockFrames, stockSpeed));
+
         /// <summary>Which two frames of the game's clip belong to this frame. That clip runs a whole number of times, so the end meets the beginning.</summary>
-        internal (int First, int Second, float Part) Between(int frame, int stockFrames)
+        internal (int First, int Second, float Part) Between(int frame, int stockFrames, float stockSpeed)
         {
-            var times = Math.Max(1, (int)MathF.Round((float)Frames / stockFrames));
-            var at = (float)frame * times * stockFrames / Frames;
+            var at = (float)frame * Rounds(stockFrames, stockSpeed) * stockFrames / Frames;
             var first = (int)at;
             return (first % stockFrames, (first + 1) % stockFrames, at - first);
         }
@@ -207,7 +223,7 @@ namespace BeaverKit
         }
 
         /// <summary>In degrees: forwards, to the beaver's own +x side, and tilted towards +x.</summary>
-        private static Quaternion Turn(float forwards, float aside, float tilt) =>
+        internal static Quaternion Turn(float forwards, float aside, float tilt) =>
             Quaternion.CreateFromYawPitchRoll(aside * Degree, forwards * Degree, -tilt * Degree);
 
         internal sealed class Made
@@ -226,6 +242,12 @@ namespace BeaverKit
             internal Vector3 Shift;
             internal float Roll;
             internal Spot Right, Left;
+            /// <summary>How much of each arm is left to the game's clip, from 0 to 1.</summary>
+            internal float RightFree, LeftFree;
+            /// <summary>A hand goes from one place to the next around the shoulder and not straight through it, where the elbow would flip over.</summary>
+            internal bool Around;
+            /// <summary>Null when the legs and the tail do what the game's clip does.</summary>
+            internal BelowWish Below;
         }
 
         internal enum Around { Chest, Head, Place }
@@ -249,10 +271,11 @@ namespace BeaverKit
             /// <summary>Only between spots that aren't mixed themselves.</summary>
             internal static Spot Mix(Spot one, Spot other, float part) => new Spot(one, other, part);
 
-            internal Vector3 Find(float scale, Func<Around, Vector3, Vector3> inRest)
+            internal Vector3 Find(float scale, Func<Around, Vector3, Vector3> inRest, Vector3? shoulder = null)
             {
                 var size = _exact ? 1f : scale;
-                return Vector3.Lerp(inRest(_around, Sized(_around, _at)), inRest(_other, Sized(_other, _otherAt)), _part);
+                var (one, other) = (inRest(_around, Sized(_around, _at)), inRest(_other, Sized(_other, _otherAt)));
+                return shoulder is { } point ? Arc(one, other, _part, point) : Vector3.Lerp(one, other, _part);
 
                 // What is held to the head comes from the numbers of the body, which have its size already.
                 Vector3 Sized(Around around, Vector3 at) => around == Around.Head ? at : at * size;
@@ -264,12 +287,13 @@ namespace BeaverKit
         {
             private readonly Vector3 _hip, _neck, _middle, _shift;
             private readonly Quaternion _lean, _nod, _roll;
-            private readonly Stiff _torso;
+            private readonly Stiff _torso, _skull;
             private readonly Limb _right, _left;
+            private readonly float _rightShare, _leftShare;
 
-            internal Bend(Body body, Wish wish, Stiff torso, Stiff skull)
+            internal Bend(Body body, Wish wish, Stiff torso, Stiff skull, Stiff rightHand, Stiff leftHand)
             {
-                _torso = torso;
+                (_torso, _skull) = (torso, skull);
                 // Lean and nod are meant as seen from the beaver, however it lies.
                 _lean = Quaternion.Normalize(torso.Turn * wish.Lean * Quaternion.Conjugate(torso.Turn));
                 _nod = Quaternion.Normalize(skull.Turn * wish.Nod * Quaternion.Conjugate(skull.Turn));
@@ -279,8 +303,19 @@ namespace BeaverKit
                 // Around the line from the tail to the head.
                 _roll = wish.Roll == 0f ? Quaternion.Identity : Quaternion.CreateFromAxisAngle(Vector3.Transform(Vector3.UnitY, torso.Turn), wish.Roll);
                 _shift = wish.Shift * (wish.Shift.Y == 0f ? 1f : body.Scale);
-                _right = new Limb(body, 1f, wish.Right.Find(body.Scale, InRest));
-                _left = new Limb(body, -1f, wish.Left.Find(body.Scale, InRest));
+                _right = new Limb(body, 1f, Hand(1f, wish.Right, wish.RightFree, rightHand));
+                _left = new Limb(body, -1f, Hand(-1f, wish.Left, wish.LeftFree, leftHand));
+                // The hand is brought to where the game has it first, and only then the arm is handed over, so nothing jumps or shrinks.
+                _rightShare = 1f - Smooth(wish.RightFree, .7f, 1f);
+                _leftShare = 1f - Smooth(wish.LeftFree, .7f, 1f);
+
+                Vector3 Hand(float side, Spot spot, float free, Stiff now)
+                {
+                    var shoulder = wish.Around ? Mirror(body.Shoulder, side) : (Vector3?)null;
+                    if (free <= 0f) return spot.Find(body.Scale, InRest, shoulder);
+                    var games = _torso.Back(now.Place(Mirror(body.Fingers, side)));
+                    return free >= 1f ? games : Arc(spot.Find(body.Scale, InRest, shoulder), games, free, Mirror(body.Shoulder, side));
+                }
 
                 Vector3 InRest(Around around, Vector3 at) => around switch
                 {
@@ -290,14 +325,15 @@ namespace BeaverKit
                 };
             }
 
-            internal (Vector3 Place, Quaternion Turn) Corner(Vector3 rest, Vector3 place, Quaternion turn, Quaternion flat, float arm, float head, float upper)
+            internal (Vector3 Place, Quaternion Turn) Corner(Vector3 rest, Vector3 place, Quaternion turn, Quaternion flat, float arm, float lower, float head, float upper)
             {
                 if (head > 0f) (place, turn) = Nod(place, turn, head);
-                if (arm > 0f)
+                var share = arm * (rest.X > 0f ? _rightShare : _leftShare);
+                if (share > 0f)
                 {
-                    var (held, bent) = (rest.X > 0f ? _right : _left).Move(rest);
-                    place = Vector3.Lerp(place, _torso.Place(held), arm);
-                    turn = Quaternion.Lerp(turn, _torso.Turn * bent * flat, arm);
+                    var (held, bent) = (rest.X > 0f ? _right : _left).Move(rest, lower);
+                    place = Vector3.Lerp(place, _torso.Place(held), share);
+                    turn = Quaternion.Lerp(turn, _torso.Turn * bent * flat, share);
                 }
 
                 return Whole(place, turn, Math.Max(arm, upper));
@@ -323,6 +359,14 @@ namespace BeaverKit
                 return (Vector3.Transform(place - _middle, _roll) + _middle + _shift, _roll * lean * turn);
             }
 
+            /// <summary>Where a place in the world of the beaver is in the rest pose of its upper body, or of its head. The other way round than for a hand that is put there.</summary>
+            internal Vector3 InRest(Vector3 at, bool head)
+            {
+                at = Unwhole(at);
+                if (!head) return _torso.Back(at);
+                return _skull.Back(Vector3.Transform(at - _neck, Quaternion.Conjugate(_nod)) + _neck);
+            }
+
             private Vector3 Unwhole(Vector3 at)
             {
                 at = Vector3.Transform(at - _shift - _middle, Quaternion.Conjugate(_roll)) + _middle;
@@ -333,13 +377,11 @@ namespace BeaverKit
         /// <summary>One arm in one frame, in the rest pose of the body: the upper part turns at the shoulder, the lower part at the elbow, so that the hand gets where it should.</summary>
         private readonly struct Limb
         {
-            private readonly Body _body;
             private readonly Vector3 _shoulder, _elbow, _bentElbow;
             private readonly Quaternion _upper, _lower;
 
             internal Limb(Body body, float side, Vector3 hand)
             {
-                _body = body;
                 _shoulder = Mirror(body.Shoulder, side);
                 _elbow = Mirror(body.Elbow, side);
                 var fingers = Mirror(body.Fingers, side);
@@ -356,13 +398,24 @@ namespace BeaverKit
                 _lower = FromTo(fingers - _elbow, _shoulder + way * length - _bentElbow);
             }
 
-            internal (Vector3 Place, Quaternion Turn) Move(Vector3 rest)
+            internal (Vector3 Place, Quaternion Turn) Move(Vector3 rest, float lower)
             {
-                var lower = _body.BelowElbow(rest);
                 var upperPlace = Vector3.Transform(rest - _shoulder, _upper) + _shoulder;
                 var lowerPlace = Vector3.Transform(rest - _elbow, _lower) + _bentElbow;
                 return (Vector3.Lerp(upperPlace, lowerPlace, lower), Quaternion.Lerp(_upper, _lower, lower));
             }
+        }
+
+        /// <summary>From one place to the other on a curve around a point.</summary>
+        private static Vector3 Arc(Vector3 one, Vector3 other, float part, Vector3 around)
+        {
+            var (from, to) = (one - around, other - around);
+            var (near, far) = (from.Length(), to.Length());
+            if (near < .001f || far < .001f) return Vector3.Lerp(one, other, part);
+            var way = Vector3.Transform(from / near, Quaternion.Slerp(Quaternion.Identity, FromTo(from, to), part));
+            // A long way round goes in front of the body, never behind it.
+            way += Vector3.UnitZ * (MathF.Sin(MathF.PI * part) * .4f * (1f - Vector3.Dot(from, to) / (near * far)));
+            return around + Vector3.Normalize(way) * (near + (far - near) * part);
         }
 
         private static Vector3 Mirror(Vector3 point, float side) => new Vector3(point.X * side, point.Y, point.Z);
@@ -394,9 +447,13 @@ namespace BeaverKit
             private readonly int[] _which;
             private readonly Vector3 _middle;
 
-            internal Corners(Vector3[] rest, Func<Vector3, bool> belongs)
+            internal Corners(Vector3[] rest, Func<Vector3, bool> belongs) : this(rest, Enumerable.Range(0, rest.Length).Where(k => belongs(rest[k])).ToArray())
             {
-                _which = Enumerable.Range(0, rest.Length).Where(k => belongs(rest[k])).ToArray();
+            }
+
+            internal Corners(Vector3[] rest, int[] which)
+            {
+                _which = which;
                 foreach (var k in _which) _middle += rest[k] / _which.Length;
             }
 
@@ -418,7 +475,7 @@ namespace BeaverKit
         }
 
         /// <summary>Joints of the adult and of the kit in the rest pose, and which corner belongs to which part. The two have different shapes, not only sizes.</summary>
-        internal sealed class Body
+        internal sealed partial class Body
         {
             internal float Scale { get; private set; }
 
@@ -438,27 +495,41 @@ namespace BeaverKit
 
             internal Vector3 Brow { get; private set; }
 
+            /// <summary>The middle of the chest, a little in front of it, in the size of an adult.</summary>
+            internal Vector3 Chest { get; private set; } = new Vector3(0f, .29f, .155f);
+
             internal Corners Torso { get; private set; }
 
             internal Corners Skull { get; private set; }
 
+            internal Corners RightHand { get; private set; }
+
+            internal Corners LeftHand { get; private set; }
+
             internal float[] Arm { get; private set; }
+
+            /// <summary>1 below the elbow.</summary>
+            internal float[] Lower { get; private set; }
 
             internal float[] Head { get; private set; }
 
             internal float[] Upper { get; private set; }
 
-            internal static Body Of(Vector3[] rest)
+            internal static Body Of(Vector3[] rest, int[] triangles = null)
             {
+                if (BotOf(rest, triangles) is { } bot) return bot;
                 var height = rest.Max(corner => corner.Y);
                 var body = height > .48f && height < .58f ? Adult() : height > .29f && height < .35f ? Kit() : null;
                 if (body == null) return null;
                 var size = body.Scale;
                 body.Arm = rest.Select(body.ArmPart).ToArray();
+                body.Lower = rest.Select(body.BelowElbow).ToArray();
                 body.Head = rest.Select(body.HeadPart).ToArray();
                 body.Upper = rest.Select(corner => Smooth(corner.Y, .1f * size, .32f * size) * Smooth(corner.Z, -.2f * size, -.1f * size)).ToArray();
                 body.Torso = new Corners(rest, corner => corner.Y > .56f * height && corner.Y < .74f * height && Math.Abs(corner.X) < .15f * height && body.HeadPart(corner) < .3f);
                 body.Skull = new Corners(rest, corner => body.HeadPart(corner) > .95f);
+                body.RightHand = body.Palm(rest, 1f);
+                body.LeftHand = body.Palm(rest, -1f);
                 return body.Torso.Count > 10 && body.Skull.Count > 40 && body.HandIsThere(rest, 1f) && body.HandIsThere(rest, -1f) ? body : null;
             }
 
@@ -485,11 +556,11 @@ namespace BeaverKit
                 if (IsKit)
                 {
                     var low = side < .092f ? Between(side, .066f, .092f, .16f, .14f) : Between(side, .092f, .1f, .14f, .09f);
-                    return Smooth(side, .066f, .09f) * Smooth(rest.Y, low - .006f, low + .006f) * (1f - Smooth(rest.Y, .2f + (side - .08f), .225f + (side - .08f)));
+                    return Smooth(side, .066f, .09f) * Smooth(rest.Y, low - .018f, low + .018f) * (1f - Smooth(rest.Y, .2f + (side - .08f), .225f + (side - .08f)));
                 }
 
                 var limit = side < .15f ? Between(side, .09f, .15f, .33f, .235f) : Between(side, .15f, .19f, .235f, .165f);
-                return Smooth(side, .085f, .125f) * Smooth(rest.Y, limit - .01f, limit + .01f);
+                return Smooth(side, .085f, .125f) * Smooth(rest.Y, limit - .03f, limit + .03f);
             }
 
             private float HeadPart(Vector3 rest)
@@ -499,7 +570,13 @@ namespace BeaverKit
                 return Smooth(up, .375f, .45f);
             }
 
-            internal float BelowElbow(Vector3 rest) => IsKit ? Smooth(Math.Abs(rest.X), .087f, .1f) : Smooth(Math.Abs(rest.X), .16f, .19f);
+            private float BelowElbow(Vector3 rest) => IsKit ? Smooth(Math.Abs(rest.X), .087f, .1f) : Smooth(Math.Abs(rest.X), .16f, .19f);
+
+            private Corners Palm(Vector3[] rest, float side)
+            {
+                var reach = rest.Where((corner, k) => Arm[k] > .5f).Select(corner => corner.X * side).DefaultIfEmpty().Max();
+                return new Corners(rest, corner => corner.X * side > reach - .03f * Scale && ArmPart(corner) > .5f);
+            }
 
             /// <summary>The outermost corners are the hand.</summary>
             private bool HandIsThere(Vector3[] rest, float side)

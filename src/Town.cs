@@ -24,6 +24,7 @@ namespace BeaverKit
         internal static Town Current { get; private set; }
 
         internal readonly FamilyBook Book;
+        internal readonly BotKinds Kinds;
         internal readonly IDayNightCycle Clock;
         internal readonly LifeService Lives;
         internal readonly NotificationBus Notifications;
@@ -34,6 +35,7 @@ namespace BeaverKit
         internal readonly HabitList Habits = new HabitList();
         internal readonly List<Rule> Rules = new List<Rule>();
         internal readonly Func<float> ShiftPassed;
+        internal readonly Func<bool> IsWorkTime;
         private readonly ISpecService _specs;
         private readonly FactionService _factionService;
         private readonly BonusTypeSpecService _bonusTypes;
@@ -44,10 +46,11 @@ namespace BeaverKit
         private readonly Dictionary<string, KitBeaver> _beavers = new Dictionary<string, KitBeaver>();
         private readonly Dictionary<string, HashSet<KitBeaver>> _byMemory = new Dictionary<string, HashSet<KitBeaver>>();
 
-        public Town(FamilyBook book, IDayNightCycle clock, LifeService lives, NotificationBus notifications, FactionNeedService factionNeeds, BlueprintSourceService sources,
+        public Town(FamilyBook book, BotKinds kinds, IDayNightCycle clock, LifeService lives, NotificationBus notifications, FactionNeedService factionNeeds, BlueprintSourceService sources,
             EntityRegistry entities, ISpecService specs, FactionService factionService, BonusTypeSpecService bonusTypes, EventBus eventBus, WorkingHoursManager hours, ILoc loc)
         {
             Book = book;
+            Kinds = kinds;
             Clock = clock;
             Lives = lives;
             Notifications = notifications;
@@ -60,6 +63,7 @@ namespace BeaverKit
             _eventBus = eventBus;
             _loc = loc;
             ShiftPassed = () => PartOfShift(Clock.HoursPassedToday, hours.EndHours, hours.WorkedPartOfDay * 24f);
+            IsWorkTime = () => hours.AreWorkingHours;
             // From here on, so that another mod's Load() can call us whichever of us comes first.
             Clear();
             Current = this;
@@ -130,6 +134,7 @@ namespace BeaverKit
         internal void Join(KitBeaver beaver)
         {
             _beavers[beaver.Id] = beaver;
+            Moments.Current?.Meet(beaver);
             foreach (var key in beaver.Memories.Keys) Remember(beaver, key, true);
         }
 
@@ -169,7 +174,7 @@ namespace BeaverKit
         private void Read(BeaverRuleSpec spec)
         {
             var rule = Rule.From(spec, _factionService.Current.Id, out var problem);
-            if (problem != null) Log.Problem($"rule {spec.Id} of {SourceOf(spec.Blueprint)} is left out: {problem}");
+            if (problem != null) Log.Problem($"rule {BotKinds.Of(spec, spec.Id, default).Id} of {SourceOf(spec.Blueprint)} is left out: {problem}");
             if (rule == null) return;
             if (Rules.RemoveAll(one => one.Id == rule.Id) > 0) Log.Problem($"rule {rule.Id} is there twice. The one of {SourceOf(spec.Blueprint)} counts");
             Rules.Add(rule);
@@ -215,6 +220,8 @@ namespace BeaverKit
         }
 
         internal string Text(string key) => _loc.T(key);
+
+        internal string Text(string key, string part) => _loc.T(key, part);
 
         private void OnSettings()
         {

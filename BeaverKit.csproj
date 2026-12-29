@@ -3,7 +3,7 @@
        Unity and Harmony come from NuGet at build time only. -->
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
-    <Version>0.9.0.2</Version>
+    <Version>0.14.0.4</Version>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Nullable>disable</Nullable>
     <LangVersion>latest</LangVersion>
@@ -16,10 +16,13 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="src/**/*.cs" />
+    <EmbeddedResource Include="src/pictures/*.png" LogicalName="%(Filename)%(Extension)" />
     <PackageReference Include="UnityEngine.Modules" Version="2021.3.33" ExcludeAssets="runtime" />
     <PackageReference Include="Lib.Harmony" Version="2.4.1" ExcludeAssets="runtime" />
+    <!-- The game brings its own copy. -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.2" ExcludeAssets="runtime" />
     <PackageReference Include="System.Collections.Immutable" Version="8.0.0" ExcludeAssets="runtime" />
-    <GameReference Include="Bindito.Core;Timberborn.AssetSystem;Timberborn.BaseComponentSystem;Timberborn.BeaverContaminationSystem;Timberborn.Beavers;Timberborn.BehaviorSystem;Timberborn.BlueprintSystem;Timberborn.BonusSystem;Timberborn.Bots;Timberborn.CameraSystem;Timberborn.Carrying;Timberborn.CharacterModelSystem;Timberborn.CharacterNavigation;Timberborn.Characters;Timberborn.Common;Timberborn.CoreUI;Timberborn.DeathSystem;Timberborn.Debugging;Timberborn.DwellingSystem;Timberborn.Effects;Timberborn.EnterableSystem;Timberborn.EntityNaming;Timberborn.EntityPanelSystem;Timberborn.EntitySystem;Timberborn.FactionSystem;Timberborn.GameDistricts;Timberborn.GameFactionSystem;Timberborn.InventoryNeedSystem;Timberborn.InventorySystem;Timberborn.LifeSystem;Timberborn.Localization;Timberborn.ModManagerScene;Timberborn.Modding;Timberborn.MortalComponents;Timberborn.MortalSystem;Timberborn.Navigation;Timberborn.NeedApplication;Timberborn.NeedBehaviorSystem;Timberborn.NeedSpecs;Timberborn.NeedSystem;Timberborn.NotificationSystem;Timberborn.Persistence;Timberborn.PrefabOptimization;Timberborn.QuickNotificationSystem;Timberborn.Rendering;Timberborn.Reproduction;Timberborn.SelectionSystem;Timberborn.SingletonSystem;Timberborn.SlotSystem;Timberborn.TemplateAttachmentSystem;Timberborn.TemplateInstantiation;Timberborn.TemplateSystem;Timberborn.TickSystem;Timberborn.TimbermeshAnimations;Timberborn.TimeSystem;Timberborn.ToolSystem;Timberborn.WalkingSystem;Timberborn.Wandering;Timberborn.Wellbeing;Timberborn.WorkSystem;Timberborn.WorkerOutfitSystem;Timberborn.WorldPersistence" />
+    <GameReference Include="Bindito.Core;Timberborn.AssetSystem;Timberborn.BaseComponentSystem;Timberborn.BeaverContaminationSystem;Timberborn.Beavers;Timberborn.BehaviorSystem;Timberborn.BlueprintSystem;Timberborn.BonusSystem;Timberborn.Wonders;Timberborn.SleepSystem;Timberborn.HazardousWeatherSystem;Timberborn.FireworkSystem;Timberborn.BlockSystem;Timberborn.Bots;Timberborn.CameraSystem;Timberborn.Carrying;Timberborn.CharacterModelSystem;Timberborn.CharacterNavigation;Timberborn.Characters;Timberborn.Common;Timberborn.CoreUI;Timberborn.DeathSystem;Timberborn.Debugging;Timberborn.DwellingSystem;Timberborn.Effects;Timberborn.EnterableSystem;Timberborn.EntityNaming;Timberborn.EntityPanelSystem;Timberborn.EntitySystem;Timberborn.FactionSystem;Timberborn.GameDistricts;Timberborn.GameFactionSystem;Timberborn.InventoryNeedSystem;Timberborn.InventorySystem;Timberborn.LifeSystem;Timberborn.Localization;Timberborn.ModManagerScene;Timberborn.Modding;Timberborn.MortalComponents;Timberborn.MortalSystem;Timberborn.Navigation;Timberborn.NeedApplication;Timberborn.NeedBehaviorSystem;Timberborn.NeedSpecs;Timberborn.NeedSystem;Timberborn.NotificationSystem;Timberborn.Persistence;Timberborn.PlatformUtilities;Timberborn.UILayoutSystem;Timberborn.InputSystem;Timberborn.PrefabOptimization;Timberborn.QuickNotificationSystem;Timberborn.Rendering;Timberborn.Reproduction;Timberborn.SelectionSystem;Timberborn.SingletonSystem;Timberborn.SlotSystem;Timberborn.TemplateAttachmentSystem;Timberborn.TemplateInstantiation;Timberborn.TemplateSystem;Timberborn.TickSystem;Timberborn.TimbermeshAnimations;Timberborn.TimeSystem;Timberborn.ToolSystem;Timberborn.WalkingSystem;Timberborn.Wandering;Timberborn.Wellbeing;Timberborn.WorkSystem;Timberborn.Workshops;Timberborn.WorkerOutfitSystem;Timberborn.WorldPersistence" />
     <Reference Include="@(GameReference)" HintPath="$(TimberbornManagedDirectory)/%(Identity).dll" Private="false" />
   </ItemGroup>
 </Project>

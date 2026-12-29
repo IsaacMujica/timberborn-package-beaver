@@ -22,31 +22,44 @@ namespace BeaverKit
     {
         private readonly string[] _buildings;
         private readonly string _slot;
+        private readonly float _chance;
 
-        private ActionRule(string id, string[] buildings, string slot, ActionPose pose, float stay) => (Id, _buildings, _slot, Pose, Stay) = (id, buildings, slot, pose, stay);
+        private ActionRule(string id, string[] buildings, string slot, PoseMotion motion, float stay, float chance, bool inTurns) =>
+            (Id, _buildings, _slot, Motion, Stay, _chance, InTurns) = (id, buildings, slot, motion, stay, chance, inTurns);
 
         internal string Id { get; }
 
-        internal ActionPose Pose { get; }
+        internal PoseMotion Motion { get; }
 
         /// <summary>In hours, 0 when it isn't used.</summary>
         internal float Stay { get; }
 
+        /// <summary>Every second beaver of a building starts half a round later.</summary>
+        internal bool InTurns { get; }
+
         internal const float LongestStay = .5f;
 
-        internal static ActionRule From(BeaverActionSpec spec, out string problem)
+        internal static ActionRule From(BeaverActionSpec spec, Func<string, PoseMotion> poses, out string problem)
         {
             var buildings = spec.Buildings.IsDefault ? ImmutableArray<string>.Empty : spec.Buildings;
-            var pose = ActionPose.All.FirstOrDefault(one => one.Name == spec.Action);
+            var motion = spec.Action == null ? null : poses(spec.Action);
             problem = string.IsNullOrWhiteSpace(spec.Id) ? "it has no Id"
                 : buildings.Length == 0 || buildings.Any(string.IsNullOrWhiteSpace) ? "Buildings is empty"
-                : pose == null ? $"Action \"{spec.Action}\" is not one of {string.Join(", ", ActionPose.All.Select(one => one.Name))}"
+                : motion == null ? $"Action \"{spec.Action}\" is not one of {string.Join(", ", ActionPose.All.Select(one => one.Name))} or the Id of a pose file"
+                : motion.Walking ? $"Action \"{spec.Action}\" is a pose for walking"
+                : spec.Chance is { } chance && !(chance > 0f && chance <= 1f) ? "Chance must be above 0 and at most 1"
                 : spec.Stay is { } stay && !(stay >= 0f && stay <= LongestStay) ? "Stay must be from 0 to 0.5 hours"
                 : null;
-            return problem == null ? new ActionRule(spec.Id, buildings.ToArray(), spec.Slot ?? "", pose, spec.Stay ?? 0f) : null;
+            return problem == null ? new ActionRule(spec.Id, buildings.ToArray(), spec.Slot ?? "", motion, spec.Stay ?? 0f, spec.Chance ?? 1f, spec.InTurns) : null;
         }
 
-        internal bool IsFor(string building) => _buildings.Any(name => building == name || building.StartsWith(name + ".", StringComparison.Ordinal));
+        internal bool IsFor(string building) => Names(_buildings, building);
+
+        /// <summary>A name without a faction stands for the building of each faction.</summary>
+        internal static bool Names(string[] names, string building) => names.Any(name => building == name || building.StartsWith(name + ".", StringComparison.Ordinal));
+
+        /// <summary>`luck` is from 0 to 1, new for each visit.</summary>
+        internal bool Takes(bool kit, bool bot, float luck) => luck < _chance && Motion.IsFor(kit, bot) && !Looks.IsHidden(Id);
 
         /// <summary>By the same test as the game's, which looks how the name of a place begins.</summary>
         internal bool IsForSlot(string slot) => slot.StartsWith("#Slot#" + _slot, StringComparison.Ordinal);
@@ -60,17 +73,23 @@ namespace BeaverKit
     {
         private readonly ISpecService _specs;
         private readonly Town _town;
-        private readonly Dictionary<string, ActionClip> _clips = new Dictionary<string, ActionClip>();
+        private readonly Poser _poser;
+        private readonly System.Random _luck = new System.Random();
         private readonly Dictionary<KitBeaver, Act> _acts = new Dictionary<KitBeaver, Act>();
         private List<ActionRule> _rules;
         private bool _waiting;
 
-        public Actions(ISpecService specs, Town town)
+        public Actions(ISpecService specs, Town town, Poser poser)
         {
             _specs = specs;
             _town = town;
+            _poser = poser;
+            _poser.IsAtPlace = Has;
+            Current = this;
             KitSettings.Changed += OnSettings;
         }
+
+        internal static Actions Current { get; private set; }
 
         /// <summary>Read when the first building asks, because buildings of a save may come before our Load would.</summary>
         internal IReadOnlyList<ActionRule> Rules => _rules ??= Read();
@@ -81,7 +100,7 @@ namespace BeaverKit
         {
             KitSettings.Changed -= OnSettings;
             _acts.Clear();
-            foreach (var clip in _clips.Values) clip.Dispose();
+            if (Current == this) Current = null;
         }
 
         /// <summary>Only does something while a beaver waits for its clip.</summary>
@@ -89,21 +108,24 @@ namespace BeaverKit
         {
             if (!_waiting) return;
             _waiting = false;
-            foreach (var act in _acts.Values) if (!act.On && !act.Clip.Failed) Try(act);
+            foreach (var act in _acts.Values) if (!act.On) Try(act);
         }
 
-        internal void Start(KitBeaver beaver, ActionRule rule)
+        /// <summary>The last file that wants this visit counts, as it does for looks.</summary>
+        internal ActionRule Choose(IEnumerable<ActionRule> rules, KitBeaver beaver) => rules.LastOrDefault(rule => rule.Takes(beaver.IsKit, beaver.IsBot, (float)_luck.NextDouble()));
+
+        internal bool Has(KitBeaver beaver) => _acts.ContainsKey(beaver);
+
+        internal void Start(KitBeaver beaver, ActionRule rule, int place)
         {
-            if (beaver.IsBot) return;
             Stop(beaver);
-            var pose = rule.Pose;
-            var body = beaver.IsKit ? "BeaverChild" : "BeaverAdult";
-            if (!_clips.TryGetValue(body + pose.Name, out var clip)) _clips[body + pose.Name] = clip = new ActionClip(body, pose);
-            Try(_acts[beaver] = new Act(beaver, clip, rule.Stay));
+            // A place in a building comes before any moment.
+            _poser.Stop(beaver);
+            Try(_acts[beaver] = new Act(beaver, rule, rule.InTurns && place % 2 == 1));
         }
 
         /// <summary>How long this beaver should stay where it is now, in hours. 0 when it does nothing of ours there.</summary>
-        internal float StayOf(KitBeaver beaver) => KitSettings.Moves && _acts.TryGetValue(beaver, out var act) && !act.Clip.Failed ? act.Stay : 0f;
+        internal float StayOf(KitBeaver beaver) => KitSettings.Moves && _acts.TryGetValue(beaver, out var act) && !act.Rule.Motion.Failed(act.Beaver) ? act.Rule.Stay : 0f;
 
         internal void Stop(KitBeaver beaver)
         {
@@ -113,8 +135,17 @@ namespace BeaverKit
         private void Try(Act act)
         {
             if (!KitSettings.Moves || !act.Beaver || !act.Beaver.Alive) return;
-            if (act.Clip.GiveTo(act.Beaver)) act.Set(true);
+            if (Looks.IsHidden(act.Rule.Id)) act.Set(false);
+            else if (act.On || act.Rule.Motion.Failed(act.Beaver)) return;
+            else if (act.Rule.Motion.Ready(act.Beaver) && act.IsTurn()) act.Set(true);
             else _waiting = true;
+        }
+
+        /// <summary>A mod has hidden something or shows it again.</summary>
+        internal void Refresh()
+        {
+            foreach (var act in _acts.Values) if (act.On) Try(act);
+            _waiting = true;
         }
 
         private void OnSettings()
@@ -130,7 +161,7 @@ namespace BeaverKit
             {
                 foreach (var spec in _specs.GetSpecs<BeaverActionSpec>())
                 {
-                    var rule = ActionRule.From(spec, out var problem);
+                    var rule = ActionRule.From(spec, _poser.Find, out var problem);
                     if (rule != null) rules.Add(rule);
                     else Log.Problem($"action {spec.Id} of {_town.SourceOf(spec.Blueprint)} is left out: {problem}");
                 }
@@ -147,11 +178,18 @@ namespace BeaverKit
         private sealed class Act
         {
             internal readonly KitBeaver Beaver;
-            internal readonly ActionClip Clip;
+            internal readonly ActionRule Rule;
+            private readonly bool _second;
 
-            internal readonly float Stay;
+            internal Act(KitBeaver beaver, ActionRule rule, bool second) => (Beaver, Rule, _second) = (beaver, rule, second);
 
-            internal Act(KitBeaver beaver, ActionClip clip, float stay) => (Beaver, Clip, Stay) = (beaver, clip, stay);
+            /// <summary>All that take turns look at the same clock, so nobody has to know the others. A tenth of a round is room enough for slow frames.</summary>
+            internal bool IsTurn()
+            {
+                if (!Rule.InTurns) return true;
+                var at = UnityEngine.Time.time / Rule.Motion.Seconds % 1f;
+                return (_second ? (at + .5f) % 1f : at) < .1f;
+            }
 
             internal bool On { get; private set; }
 
@@ -159,7 +197,7 @@ namespace BeaverKit
             {
                 if (On == on) return;
                 On = on;
-                if (Beaver) Beaver.GetComponent<CharacterAnimator>().SetBool(Clip.Switch, on);
+                if (Beaver) Rule.Motion.Set(Beaver, on);
             }
         }
     }
@@ -199,12 +237,13 @@ namespace BeaverKit
         {
             var beaver = KitBeaver.Of(enterer);
             if (!beaver) return;
+            var place = -1;
             foreach (ISlot slot in (IEnumerable)Slots.GetValue(_places))
             {
+                place++;
                 if (slot.AssignedEnterer != enterer) continue;
-                // The last file counts, as it does for looks.
-                var rule = _rules.LastOrDefault(one => one.IsForSlot(slot.Name));
-                if (rule != null) _actions.Start(beaver, rule);
+                var rule = _actions.Choose(_rules.Where(one => one.IsForSlot(slot.Name)), beaver);
+                if (rule != null) _actions.Start(beaver, rule, place);
                 return;
             }
         }
@@ -238,28 +277,5 @@ namespace BeaverKit
                 __result = Decision.ReturnWhenFinished(wait);
             }
         }
-    }
-
-    internal sealed class ActionClip : MadeClip
-    {
-        private static readonly string[] OnHead = { "#Head", "#Teeth" }, OnBody = { "#Head", "#Teeth", "#Backpack", "#CarriedInHands" };
-        private readonly ActionPose _pose;
-        private ActionPose.Bend[] _bends;
-
-        internal ActionClip(string body, ActionPose pose) : base($"{body}_{pose.Name}_BeaverKit", $"{body}_{pose.Stock}", body + "_A-pose", "BeaverKit" + pose.Name, ("BeaverKit" + pose.Name, true)) => _pose = pose;
-
-        protected override string WithoutIt => "beavers do the building's usual animation";
-
-        protected override (Plain.Vector3[], Plain.Quaternion[]) Make(Plain.Vector3[] rest, Plain.Quaternion[] flat, Plain.Vector3[] moved, Plain.Quaternion[] turned)
-        {
-            var made = _pose.Make(rest, flat, moved, turned);
-            _bends = made?.Bends;
-            return (made?.Moved, made?.Turned);
-        }
-
-        protected override (int First, int Second, float Part) Between(int frame, int stockFrames) => _pose.Between(frame, stockFrames);
-
-        protected override (Plain.Vector3, Plain.Quaternion) Hang(string part, int frame, Plain.Vector3 place, Plain.Quaternion turn) =>
-            _bends[frame].Hung(place, turn, OnHead.Contains(part), OnBody.Contains(part));
     }
 }

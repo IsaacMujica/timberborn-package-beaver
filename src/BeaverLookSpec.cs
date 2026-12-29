@@ -10,6 +10,7 @@ namespace BeaverKit
         [Serialize] public string Id { get; init; }
         [Serialize] public ImmutableArray<string> Factions { get; init; }
         [Serialize] public string Age { get; init; }
+        [Serialize] public ImmutableArray<string> Kinds { get; init; }
 
         // Who gets it.
         [Serialize] public float? Chance { get; init; }

@@ -1,13 +1,13 @@
 {
   "Name": "Package Beaver sample: files only",
-  "Version": "0.9.0.2",
+  "Version": "0.14.0.4",
   "Id": "LocalAI.BeaverKitSample",
   "MinimumGameVersion": "1.1.2.9",
   "Description": "Sample for modders, without code. Freckles and straw hats for Folktails, soot and pilot helmets for Iron Teeth. A beaver called Maple gets red fur and a portrait of its own. Three beavers in ten dance (Folktails) or box (Iron Teeth) in their free time, are a little faster, and stop work a little earlier; their panel says Dancer or Boxer. Adults without a job wear a hat with a model of its own: leaves for Folktails, a cooking pot for Iron Teeth. Half of them carry a rucksack too, and three bots in ten are painted red.",
   "RequiredMods": [
     {
       "Id": "LocalAI.BeaverKit",
-      "MinimumVersion": "0.9.0.2"
+      "MinimumVersion": "0.14.0.4"
     }
   ],
   "OptionalMods": []

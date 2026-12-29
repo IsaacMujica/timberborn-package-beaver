@@ -1,0 +1,7 @@
+{
+  "Chance": 0.05,
+  "Repairs": {
+    "jumping": { "Height": -0.02 },
+    "scratching": { "Height": -0.02 }
+  }
+}

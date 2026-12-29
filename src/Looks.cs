@@ -13,8 +13,8 @@ namespace BeaverKit
     /// </summary>
     public static class Looks
     {
-        /// <summary>For all of Package Beaver. 1 had only Looks; 3 added bodies, titles and shares of the shift; 4 hat models; 5 pulling, shades and sizes; 6 things on the back, bots, life stories and SetShown.</summary>
-        public const int ApiVersion = 6;
+        /// <summary>For all of Package Beaver. 1 had only Looks; 3 added bodies, titles and shares of the shift; 4 hat models; 5 pulling, shades and sizes; 6 things on the back, bots, life stories and SetShown; 7 poses and moments.</summary>
+        public const int ApiVersion = 10;
 
         // The parts that the player can switch off, for IsOn.
         public const string Fur = "Fur";
@@ -101,13 +101,17 @@ namespace BeaverKit
         }
 
         /// <summary>
-        /// Hides all looks whose id starts with this text, from files too, or shows them again; for a switch in your own settings. Call it at any time, also
+        /// Hides all looks, moments and actions whose id starts with this text, from files too, or shows them again; for a switch in your own settings. Call it at any time, also
         /// before a town is open. It holds until the game is closed. A hidden look counts as not there, but beavers keep what was given to them.
         /// </summary>
         public static void SetShown(string idStart, bool shown)
         {
             if (string.IsNullOrEmpty(idStart)) throw new ArgumentException("Package Beaver: SetShown needs the start of an id.");
-            if (shown ? HiddenStarts.Remove(idStart) : HiddenStarts.Add(idStart)) Book?.Hide();
+            if (shown ? HiddenStarts.Remove(idStart) : HiddenStarts.Add(idStart))
+            {
+                Book?.Hide();
+                Moments.Current?.Refresh();
+            }
         }
 
         internal static bool IsHidden(string id) => HiddenStarts.Any(start => id.StartsWith(start, StringComparison.Ordinal));

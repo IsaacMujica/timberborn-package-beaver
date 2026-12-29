@@ -45,10 +45,10 @@ namespace BeaverKit
         /// <summary>False when it was never added, or is off after an error, or the player switched habits off.</summary>
         public static bool IsWorking(string id) => KitSettings.Habits && Town.Current?.Habits.Find(id) is { Broken: false };
 
-        /// <summary>Plays an animation for some hours. Passes when the model doesn't have it. With `comeBack` your habit is asked again when it is over.</summary>
+        /// <summary>Plays an animation for some hours. Passes when the model doesn't have it. With `comeBack` your habit is asked again when it is over. A name that isn't the game's own is not saved.</summary>
         public static Decision Play(BehaviorAgent agent, string animation, float hours, bool comeBack = false)
         {
-            if (!KitSettings.Moves || !Moves.Has(agent, animation)) return Decision.ReleaseNow();
+            if (!KitSettings.Moves || !Moves.Has(agent, animation) || !AddedMoves.CanPlay(animation)) return Decision.ReleaseNow();
             var play = agent.GetComponent<AnimateExecutor>();
             if (!play) return Decision.ReleaseNow();
             play.Launch(animation, hours);

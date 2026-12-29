@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using BeaverKit;
@@ -39,7 +40,9 @@ AssemblyLoadContext.Default.Resolving += (context, name) =>
     if (name.Name.StartsWith("UnityEngine") && File.Exists(unity))
     {
         // The package gives engine methods a body, which .NET refuses. Reading and writing it with Cecil leaves the bodies out.
-        using var module = Mono.Cecil.AssemblyDefinition.ReadAssembly(unity);
+        var others = new Mono.Cecil.DefaultAssemblyResolver();
+        others.AddSearchDirectory(Path.GetDirectoryName(unity));
+        using var module = Mono.Cecil.AssemblyDefinition.ReadAssembly(unity, new Mono.Cecil.ReaderParameters { AssemblyResolver = others });
         // The other methods only throw. Colours are plain numbers, so their constructor gets its real body back.
         if (module.MainModule.GetType("UnityEngine.Color") is { } color)
         {
@@ -100,6 +103,7 @@ internal sealed class Checks
         Numbers();
         Game();
         Hooks();
+        foreach (var (name, good) in GlbChecks.All().Concat(CopyChecks.All()).Concat(WorkshopChecks.All()).Concat(BotChecks.All())) Check(name, good);
         Console.WriteLine(_failed == 0 ? "All passed" : _failed + " failed");
         return _failed;
     }
@@ -372,7 +376,7 @@ internal sealed class Checks
     private void Families()
     {
         var book = new FamilyBook(null);
-        _ = new Town(book, null, null, null, null, null, null, null, null, null, null, null, null);
+        _ = new Town(book, null, null, null, null, null, null, null, null, null, null, null, null, null);
         Person Add(string id, int born, string[] parents = null, string[] carers = null, int died = 0)
         {
             var person = new Person { Id = id, Name = "Name of " + id, Origin = parents == null ? Family.Founder : Family.Home, BornDay = born, DiedDay = died, Parents = parents ?? new string[0], Carers = carers ?? new string[0] };
@@ -568,6 +572,36 @@ internal sealed class Checks
             Check("hidden parts for " + name, () => { System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(Looks).Assembly.GetType("BeaverKit." + name, true).TypeHandle); return true; });
         }
 
+        Check("photos: the game's panel asks for a beaver's and a bot's picture where we expect it", () =>
+        {
+            var badges = typeof(KitBeaver).Assembly.GetType("BeaverKit.Photos", true).GetNestedType("Badges", BindingFlags.NonPublic);
+            return badges.GetNestedTypes(BindingFlags.NonPublic).Where(one => one.GetMethod("TargetMethod", BindingFlags.Static | BindingFlags.NonPublic) != null).Count(one => one.GetMethod("TargetMethod", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null) != null) == 2;
+        });
+        Check("photos: both drawings are in the DLL, whole and as large as the photo is drawn", () => new[] { "PhotoBack", "PhotoEdge" }.All(name =>
+        {
+            using var file = typeof(KitBeaver).Assembly.GetManifestResourceStream(name + ".png");
+            var bytes = new byte[file.Length];
+            var read = file.Read(bytes, 0, bytes.Length);
+            return read == bytes.Length && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G' && bytes[18] * 256 + bytes[19] == 256 && bytes[22] * 256 + bytes[23] == 256 && bytes[^8] == 'I' && bytes[^7] == 'E';
+        }));
+        Check("folding needs: the game's panel has all parts, and the choice is kept", () =>
+        {
+            var folds = typeof(KitBeaver).Assembly.GetType("BeaverKit.NeedFolds", true);
+            var views = folds.GetNestedType("Views", BindingFlags.NonPublic);
+            var found = views.GetNestedTypes(BindingFlags.NonPublic).Select(one => one.GetMethod("TargetMethod", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null)).ToList();
+            var kept = folds.GetMethod("Read", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { "BasicNeeds||*|Nutrition" });
+            return found.Count == 3 && found.All(one => one != null) && (string)folds.GetMethod("Write", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new[] { kept }) == "*|BasicNeeds|Nutrition";
+        });
+        Check("the clips of a body are listed from the game's own kind of list", () =>
+        {
+            var hidden = typeof(KitBeaver).Assembly.GetType("BeaverKit.MadeClip", true).GetNestedType("Hidden", BindingFlags.NonPublic);
+            var list = Type.GetType("Timberborn.TimbermeshAnimations.VertexAnimationUpdater, Timberborn.TimbermeshAnimations", true).GetField("_animationsMap", BindingFlags.Instance | BindingFlags.NonPublic).FieldType;
+            var clips = (System.Collections.IDictionary)Activator.CreateInstance(list);
+            clips["one"] = null;
+            clips["two"] = null;
+            var names = ((System.Collections.IEnumerable)hidden.GetMethod("Entered", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { clips })).Cast<(string Name, object Clip)>().Select(one => one.Name);
+            return names.SequenceEqual(new[] { "one", "two" });
+        });
         Check("bots: the game's workshop for them is found", () => Type.GetType("Timberborn.BotUpkeep.BotManufactory, Timberborn.BotsUpkeep", true).GetMethod("OnProductionFinished", BindingFlags.Instance | BindingFlags.NonPublic) != null);
         Check("needs from mods: food that the difficulty has changed is still the game's", () =>
         {
@@ -632,7 +666,7 @@ internal sealed class Checks
             dynamic Of(object from, string name) => HarmonyLib.AccessTools.Property(from.GetType(), name).GetValue(from);
             object[] States(object from) => ((System.Collections.IEnumerable)Of(from, "AnimatorStates")).Cast<object>().ToArray();
             string Text(object state) => Of(state, "AnimationName") + ": " + string.Join(", ", ((System.Collections.IEnumerable)Of(state, "Conditions")).Cast<object>().Select(one => (Of(one, "MustBeTrue") ? "" : "not ") + Of(one, "ParameterName")));
-            var longer = hidden.WithState(spec, "BeaverAdult_walk", PullClip.Name, PullClip.Parameter, (PullClip.Parameter, true), ("Walking", true), ("Swimming", false));
+            var longer = hidden.WithState(spec, "BeaverAdult_walk", PullClip.ClipName, PullClip.Parameter, false, null, (PullClip.Parameter, true), ("Walking", true), ("Swimming", false));
             var (before, after) = (States(spec), States(longer));
             Console.WriteLine("      " + Text(after[^1]) + ", speed " + Of(after[^1], "SpeedModifier") + ", " + before.Length + " states before");
             return after.Length == before.Length + 1 && before.SequenceEqual(after.Take(before.Length)) && Text(after[^1]) == "BeaverAdult_pull_cart: PullingCart, Walking, not Swimming"
@@ -659,7 +693,7 @@ internal sealed class Checks
                 foreach (var pose in ActionPose.All)
                 {
                     // One after the other on the same beaver, as when it goes from the bath to the sauna.
-                    spec = hidden.WithState(spec, body + "_" + pose.Stock, body + "_new", "Ours" + pose.Name, ("Ours" + pose.Name, true));
+                    spec = hidden.WithState(spec, body + "_" + pose.Stock, body + "_new", "Ours" + pose.Name, false, null, ("Ours" + pose.Name, true));
                     count++;
                     dynamic Of(object from, string name) => HarmonyLib.AccessTools.Property(from.GetType(), name).GetValue(from);
                     var last = ((System.Collections.IEnumerable)Of(spec, "AnimatorStates")).Cast<object>().Last();
@@ -680,11 +714,11 @@ internal sealed class Checks
             return ActionPose.All.All(pose => pose.Make(rest, turned.Take(300).ToArray(), new System.Numerics.Vector3[600], turned) == null);
         });
         Check("actions: the game's clip runs a whole number of times", () => ActionPose.All.All(pose => new[] { 35, 60, 149 }.All(stock =>
-            pose.Between(0, stock) == (0, 1, 0f) && Enumerable.Range(0, pose.Frames).All(frame => pose.Between(frame, stock) is var (one, two, part) && one < stock && two == (one + 1) % stock && part >= 0f && part < 1f)
-            && pose.Between(pose.Frames - 1, stock).First >= stock - 1 - (int)Math.Ceiling(2f * stock / pose.Frames) - 1)));
+            pose.Between(0, stock, 1f) == (0, 1, 0f) && Enumerable.Range(0, pose.Frames).All(frame => pose.Between(frame, stock, 1f) is var (one, two, part) && one < stock && two == (one + 1) % stock && part >= 0f && part < 1f)
+            && pose.Between(pose.Frames - 1, stock, 1f).First >= stock - 1 - (int)Math.Ceiling(2f * stock / pose.Frames) - 1)));
         Check("actions: files", () =>
         {
-            ActionRule From(string json, out string problem) => ActionRule.From((BeaverActionSpec)Deserialize(new BasicDeserializer(null), new SerializedObjectReaderWriter(new JsonMerger()).ReadJson("{\"BeaverActionSpec\":" + json + "}").Get<SerializedObject>("BeaverActionSpec"), typeof(BeaverActionSpec)), out problem);
+ActionRule From(string json, out string problem) => ActionRule.From(Parse<BeaverActionSpec>(json), Find, out problem);
             var both = From("{\"Id\":\"a\",\"Buildings\":[\"Gym\"],\"Slot\":\"Scratch\",\"Action\":\"Claw\"}", out var none);
             var one = From("{\"Id\":\"a\",\"Buildings\":[\"Gym.Folktails\"],\"Action\":\"Eat\"}", out _);
             From("{\"Id\":\"a\",\"Buildings\":[\"Gym\"],\"Action\":\"Fly\"}", out var unknown);
@@ -694,8 +728,118 @@ internal sealed class Checks
             From("{\"Id\":\"a\",\"Buildings\":[\"Stall\"],\"Action\":\"Eat\",\"Stay\":3}", out var tooLong);
             if (stays.Stay != .2f || both.Stay != 0f || tooLong == null) return false;
             return none == null && both.IsFor("Gym.Folktails") && both.IsFor("Gym.IronTeeth") && both.IsFor("Gym") && !both.IsFor("GymLarge.Folktails") && both.IsForSlot("#Slot#Scratch_2") && !both.IsForSlot("#Slot#Seat_0")
-                && one.IsFor("Gym.Folktails") && !one.IsFor("Gym.IronTeeth") && one.IsForSlot("#Slot#Seat_0") && unknown.Contains("Claw, Bathe, Wallow, Sweat, Eat") && nowhere != null && noId != null;
+                && one.IsFor("Gym.Folktails") && !one.IsFor("Gym.IronTeeth") && one.IsForSlot("#Slot#Seat_0") && unknown.Contains("Claw, Bathe, Wallow, Sweat, Eat") && both.Takes(false, false, .99f) && !both.Takes(false, true, 0f) && nowhere != null && noId != null;
         });
+        Check("poses: a file with every line is read by the game's own reader", () =>
+        {
+            var pose = FilePose.From(Parse<BeaverPoseSpec>(FullPose), out var problem);
+            var spec = Parse<BeaverPoseSpec>(FullPose);
+            return problem == null && pose.Id == "M.Full" && pose.Adults && !pose.Kits && !pose.Bots && pose.Repeats && !pose.Walking && pose.Seconds == 2f && pose.Things.Length == 1 && pose.Things[0].Model == "A/B" && pose.Things[0].Scale == .5f
+                && spec.Keys[1].RightHand.On == "Mouth" && spec.Keys[1].RightHand.ShakeY == .02f && spec.Keys[1].LeftFoot.Swing == .5f && spec.Keys[1].RightFoot.Swing == null && spec.Keys[1].Head.Nod == 5f && spec.Keys[1].Body.Roll == 3f && spec.Keys[1].Tail.Up == 9f && spec.Keys[1].Move.Y == .1f && spec.Keys[0].Head == null;
+        });
+        Check("poses: what can't be is refused with a reason", () =>
+        {
+            foreach (var (was, now, word) in new[]
+            {
+                ("\"M.Full\"", "\"\"", "Id"), ("\"M.Full\"", "\"Eat\"", "own poses"), ("\"Adult\"", "\"Old\"", "Age"), ("\"Sitting\"", "\"Flying\"", "From"), ("\"Seconds\":2", "\"Seconds\":20", "Seconds"), ("\"Shakes\":8", "\"Shakes\":80", "Shakes"),
+                ("\"Shakes\":8", "\"Shakes\":0", "Shake"), ("\"At\":0.5", "\"At\":1.5", "At"), ("\"At\":0.5", "\"At\":0", "At"), ("\"Mouth\"", "\"Ear\"", "On"), ("\"X\":0.1", "\"X\":7", "X, Y and Z"), ("\"Nod\":5", "\"Nod\":500", "turn"), ("\"Swing\":0.5", "\"Swing\":5", "Swing"),
+                ("\"A/B\"", "\"\"", "Model"), ("\"RightHand\",\"Scale\"", "\"Knee\",\"Scale\"", "thing"), ("\"Scale\":0.5", "\"Scale\":-1", "Scale")
+            })
+            {
+                if (!FullPose.Contains(was)) throw new Exception(was);
+                if (FilePose.From(Parse<BeaverPoseSpec>(FullPose.Replace(was, now)), out var problem) != null || !problem.Contains(word)) throw new Exception(now + ": " + problem);
+            }
+
+            return true;
+        });
+        Check("poses: every kind of body has the clips they start from, and walking keeps the pace of the feet", () =>
+        {
+            var hidden = new MadeClip.Hidden();
+            var type = Type.GetType("Timberborn.TimbermeshAnimations.TimbermeshAnimatorControllerSpec, Timberborn.TimbermeshAnimations", true);
+            using var zip = System.IO.Compression.ZipFile.OpenRead(_stock);
+            dynamic Of(object from, string name) => HarmonyLib.AccessTools.Property(from.GetType(), name).GetValue(from);
+            foreach (var (file, body) in new[] { ("Beaver/BeaverAdult", "BeaverAdult"), ("Beaver/BeaverChild", "BeaverChild"), ("Bot/Bot.Folktails", "Bot"), ("Bot/Bot.IronTeeth", "Bot") })
+            {
+                using var reader = new StreamReader(zip.GetEntry($"Characters/{file}.blueprint.json").Open());
+                var spec = Deserialize(new BasicDeserializer(null), new SerializedObjectReaderWriter(new JsonMerger()).ReadJson(reader.ReadToEnd()).Get<SerializedObject>("TimbermeshAnimatorControllerSpec"), type);
+                foreach (var from in new[] { "idle", "sitting", "floating", "run", "walk" })
+                {
+                    var walking = from is "run" or "walk";
+                    var clip = new ActionClip(body, from, new ActionPose("P" + from, from, "", 48, null, true), null);
+                    var stock = body + "_" + (body == "Bot" && from == "floating" ? "swim_idle" : from);
+                    var speed = hidden.SpeedOf(spec, stock);
+                    spec = hidden.WithState(spec, stock, clip.Name, clip.Switch, walking, (2f, walking), (clip.Switch, true));
+                    var last = ((System.Collections.IEnumerable)Of(spec, "AnimatorStates")).Cast<object>().Last();
+                    var when = string.Join(", ", ((System.Collections.IEnumerable)Of(last, "Conditions")).Cast<object>().Select(one => (Of(one, "MustBeTrue") ? "" : "not ") + Of(one, "ParameterName")));
+                    if (walking) Console.WriteLine($"      {file} {from} {speed}: {when}");
+                    if (Of(last, "Speed") != 2f || Of(last, "Looped") != walking || !when.Contains(clip.Switch) || walking && !when.Contains("Walking")) return false;
+                }
+            }
+
+            // Two seconds of a run of 12 frames at half its speed are two steps; ours then takes as long as those.
+            var pose = new ActionPose("a", "run", "", 48, null, true);
+            return pose.Rounds(12, .5f) == 2 && Math.Abs(pose.StepSpeed(12, .5f) - 1f) < .0001f && pose.Rounds(24, 1.2f) == 2 && Math.Abs(pose.StepSpeed(24, 1.2f) - 1.2f) < .0001f;
+        });
+        Check("moments: a file is read, and who it is for", () =>
+        {
+            MomentRule From(string json, out string problem) => MomentRule.From(Parse<BeaverMomentSpec>(json), "Folktails", Find, out problem);
+            var wave = From("{\"Id\":\"m\",\"Pose\":\"M.Walk\",\"When\":\"MeetsSomebody\",\"Chance\":0.3,\"EveryHours\":6,\"Age\":\"Adult\"}", out var none);
+            var thirsty = From("{\"Id\":\"m\",\"Pose\":\"M.Walk\",\"When\":\"NeedIsLow\",\"Need\":\"Thirst\"}", out _);
+            var claps = From("{\"Id\":\"m\",\"Animation\":\"Clapping\",\"Seconds\":2,\"When\":\"NearBuilding\",\"Buildings\":[\"DanceHall\"],\"Within\":4,\"Age\":\"Kit\"}", out _);
+            var other = From("{\"Id\":\"m\",\"Pose\":\"M.Walk\",\"When\":\"Walks\",\"Factions\":[\"IronTeeth\"]}", out var notHere);
+            var adult = new Who("1", "Ana", "Forester.Folktails", false);
+            return none == null && wave.EveryHours == 6f && wave.IsLucky(.29f) && !wave.IsLucky(.31f) && wave.IsForNow(adult) && !wave.IsForNow(new Who("1", "Ana", null, true)) && !wave.IsState && !wave.AlsoInNeed
+                && thirsty.IsState && thirsty.AlsoInNeed && thirsty.Need == "Thirst" && claps.Within == 4f && claps.IsForBuilding("DanceHall.Folktails") && !claps.IsForBuilding("DanceHallBig.Folktails") && claps.Motion.Seconds == 2f && other == null && notHere == null;
+        });
+        Check("moments: what can't be is refused with a reason", () =>
+        {
+            foreach (var (json, word) in new[]
+            {
+                ("\"Pose\":\"M.Walk\",\"When\":\"Walks\"", "Id"), ("\"Id\":\"m\",\"Pose\":\"M.Walk\",\"When\":\"Sometimes\"", "When"), ("\"Id\":\"m\",\"Pose\":\"M.None\",\"When\":\"Walks\"", "no pose"), ("\"Id\":\"m\",\"When\":\"Walks\"", "no pose"),
+                ("\"Id\":\"m\",\"Pose\":\"M.Stand\",\"When\":\"MeetsSomebody\"", "Walking"), ("\"Id\":\"m\",\"Pose\":\"M.Long\",\"When\":\"WakesUp\"", "seconds"), ("\"Id\":\"m\",\"Pose\":\"M.Walk\",\"When\":\"WakesUp\"", "can't"),
+                ("\"Id\":\"m\",\"Pose\":\"M.Walk\",\"When\":\"NeedIsLow\"", "Need"), ("\"Id\":\"m\",\"Pose\":\"M.Walk\",\"When\":\"Walks\",\"Need\":\"Thirst\"", "Need"), ("\"Id\":\"m\",\"Pose\":\"M.Stand\",\"When\":\"NearBuilding\"", "Buildings"),
+                ("\"Id\":\"m\",\"Pose\":\"M.Stand\",\"When\":\"WonderStarts\",\"Buildings\":[\"A\"]", "Buildings"), ("\"Id\":\"m\",\"Pose\":\"M.Stand\",\"When\":\"Firework\",\"Within\":0", "Within"), ("\"Id\":\"m\",\"Pose\":\"M.Stand\",\"When\":\"Firework\",\"Chance\":2", "Chance"),
+                ("\"Id\":\"m\",\"Pose\":\"M.Stand\",\"When\":\"Firework\",\"EveryHours\":-1", "EveryHours"), ("\"Id\":\"m\",\"Animation\":\"Clapping\",\"When\":\"Firework\"", "Seconds"), ("\"Id\":\"m\",\"Pose\":\"M.Stand\",\"Animation\":\"Clapping\",\"Seconds\":1,\"When\":\"Firework\"", "both"), ("\"Id\":\"m\",\"Pose\":\"M.Stand\",\"When\":\"Firework\",\"Age\":\"Old\"", "Age")
+            })
+            {
+                if (MomentRule.From(Parse<BeaverMomentSpec>("{" + json + "}"), "Folktails", Find, out var problem) != null || problem?.Contains(word) != true) throw new Exception(json + ": " + problem);
+            }
+
+            return true;
+        });
+        Check("poses and moments: the sample files are good, and so are those in the guide", () =>
+        {
+            var guide = File.ReadAllText(Path.Combine(_built, "BeaverKit", "docs", "POSES.md"));
+            var made = guide.Split("```json").Skip(1).Select(part => part.Split("```")[0]).Where(part => part.TrimStart().StartsWith("{")).ToList();
+            var files = new[] { "BeaverPoses", "BeaverMoments" }.SelectMany(folder => Directory.GetFiles(Path.Combine(_built, "BeaverKitSample", folder))).Select(File.ReadAllText).Concat(made).Select(JObject.Parse).ToList();
+            var poses = files.Where(file => file["BeaverPoseSpec"] != null).Select(file => FilePose.From(Parse<BeaverPoseSpec>(file["BeaverPoseSpec"].ToString()), out var problem) ?? throw new Exception(problem)).ToDictionary(pose => pose.Id);
+            var moments = files.Where(file => file["BeaverMomentSpec"] != null).Select(file => MomentRule.From(Parse<BeaverMomentSpec>(file["BeaverMomentSpec"].ToString()), "Folktails", id => new PoseMotion(poses[id]), out var problem) ?? throw new Exception(problem)).ToList();
+            return poses.Count == 2 && moments.Count == 2 && MomentRule.Whens.All(when => guide.Contains("`" + when + "`"));
+        });
+        Check("moments: hidden by a mod's own setting, and shown again", () =>
+        {
+            var rule = MomentRule.From(Parse<BeaverMomentSpec>("{\"Id\":\"My.m\",\"Pose\":\"M.Walk\",\"When\":\"Walks\"}"), "Folktails", Find, out _);
+            var who = new Who("1", "Ana", null, false);
+            Poses.SetShown("My.", false);
+            var hidden = !rule.IsForNow(who);
+            Poses.SetShown("My.", true);
+            return hidden && rule.IsForNow(who);
+        });
+        Check("sight: only what is on the screen and near enough", () => Sight.IsIn(0, 0, 10, 1f, 1.7f) && Sight.IsIn(9, 5, 10, 1f, 1.7f) && !Sight.IsIn(11, 0, 10, 1f, 1.7f) && !Sight.IsIn(0, 6.5f, 10, 1f, 1.7f) && !Sight.IsIn(0, 0, -10, 1f, 1.7f) && !Sight.IsIn(0, 0, 90, 1f, 1.7f));
+        Check("fast game: what plays once rests above x3, what repeats goes on, and the player's switch counts", () =>
+        {
+            var calm = !Poser.IsTooFast(false, 1f) && !Poser.IsTooFast(false, 3f) && Poser.IsTooFast(false, 7f) && !Poser.IsTooFast(true, 7f) && !Poser.IsTooFast(false, 0f);
+            KitSettings.CalmWhenFast = false;
+            var all = !Poser.IsTooFast(false, 7f);
+            KitSettings.CalmWhenFast = true;
+            return calm && all;
+        });
+        Check("poses without a town do nothing", () => !Poses.Has("Eat") && !Poses.Play(null, "a", "Eat") && !Poses.Stop(null, "a") && Poses.Playing(null) == null && Poses.PlayNear(default, 5f, "a", "Eat") == 0 && !Moves.Push(null, "a", null));
+        // The patch itself only runs in the game: the method calls Unity. There every part is loaded from the start.
+        Assembly.Load("Timberborn.FireworkSystem");
+        Check("moments: the game says each of them, by the names used here", () => HarmonyLib.AccessTools.Method("Timberborn.FireworkSystem.FireworkSpawner:SpawnFirework")?.GetParameters().Single().Name == "fireworkLauncher"
+            && typeof(Moments).GetMethods().Count(one => one.GetCustomAttributes().Any(mark => mark.GetType().Name == "OnEventAttribute")) == 5);
+        Check("pushing: the pose is a good one for beavers and bots", () => Pulling.PushOf(null) is { Walking: true, Repeats: true } push && push.IsFor(false, false) && push.IsFor(true, false) && !push.IsFor(false, true) && Pulling.PushOf("Bot").IsFor(false, true));
         Check("actions: the sample files name places that the game's buildings have", () =>
         {
             using var zip = System.IO.Compression.ZipFile.OpenRead(_stock);
@@ -710,7 +854,58 @@ internal sealed class Checks
             && HarmonyLib.AccessTools.Field(typeof(Timberborn.SelectionSystem.HighlightableObject), "_isHighlighted")?.FieldType == typeof(bool));
         Check("pulling without a town does nothing", () => !Moves.Pull(null, "a", null) && !Moves.StopPulling(null, "a") && Moves.PullsFor(null) == null);
 
-        foreach (var name in new[] { "Births", "Newborns", "Work+Refusal", "Work+OwnHours", "Work+Injury", "Meals", "Life+LastWalk", "Panel+Titles" })
+        Check("new bodies: the blank model is one that the game can read", () =>
+        {
+            // The numbers of the fields are those of the game's TimbermeshDTO. Its own reader needs a part of Unity that isn't here.
+            using var file = File.OpenRead(Path.Combine(_built, "BeaverKit", "BeaverKit", "Blank.Model.timbermesh"));
+            if (file.ReadByte() != 120 || file.ReadByte() != 156) return false;
+            using var plain = new System.IO.Compression.DeflateStream(file, System.IO.Compression.CompressionMode.Decompress);
+            using var all = new MemoryStream();
+            plain.CopyTo(all);
+            var nodes = Fields(all.ToArray()).Where(one => one.Field == 3).Select(one => Fields(one.Data).ToLookup(field => field.Field, field => field)).ToArray();
+            var (root, body) = (nodes[0], nodes[1]);
+            var mesh = Fields(body[8].Single().Data).ToDictionary(one => one.Field, one => one.Data);
+            var clip = Fields(body[9].Single().Data).ToLookup(one => one.Field, one => one);
+            return nodes.Length == 2 && (int)root[1].Single().Number == -1 && body[1].Single().Number == 0 && body[6].Single().Number == 3 && Encoding.UTF8.GetString(mesh[2]) == "BeaverAdult" && mesh[1].SequenceEqual(new byte[] { 0, 1, 2 })
+                && body[7].Select(one => Fields(one.Data).ToDictionary(field => field.Field)).All(one => one[2].Number == 4 && one[4].Data.Length == 12 * one[3].Number) && body[7].Count() == 6
+                && Encoding.UTF8.GetString(clip[1].Single().Data) == "Blank_idle" && clip[3].Single().Number == 3 && clip[4].Count() == 2 && clip[4].All(frame => Fields(frame.Data).Count == 2);
+
+            static List<(int Field, long Number, byte[] Data)> Fields(byte[] bytes)
+            {
+                var (found, at) = (new List<(int, long, byte[])>(), 0);
+                while (at < bytes.Length)
+                {
+                    var key = Next();
+                    switch (key & 7)
+                    {
+                        case 0: found.Add(((int)(key >> 3), Next(), null)); break;
+                        case 2: var length = (int)Next(); found.Add(((int)(key >> 3), 0, bytes[at..(at + length)])); at += length; break;
+                        case 5: found.Add(((int)(key >> 3), 0, bytes[at..(at + 4)])); at += 4; break;
+                        default: throw new InvalidDataException("a kind of field that the game doesn't use");
+                    }
+                }
+
+                return found;
+
+                long Next()
+                {
+                    var (number, shift) = (0L, 0);
+                    for (;; shift += 7)
+                    {
+                        var part = bytes[at++];
+                        number |= (long)(part & 127) << shift;
+                        if (part < 128) return number;
+                    }
+                }
+            }
+        });
+        Check("new bodies: the game's hidden parts are there", () => MadeClip.Hidden.Get().NewEntry("a", 2f) != null && MadeClip.Hidden.Get().NewBodyClip("a", 1, 3, null, null) != null);
+        Check("animations of other mods: the game's save can be changed", () =>
+        {
+            var harmony = new HarmonyLib.Harmony("tests");
+            return typeof(AddedMoves).GetNestedTypes(BindingFlags.NonPublic).Where(one => !one.Name.Contains('<')).Sum(one => harmony.CreateClassProcessor(one).Patch()?.Count ?? 0) == 1;
+        });
+        foreach (var name in new[] { "Births", "Newborns", "Work+Refusal", "Work+OwnHours", "Work+Injury", "Meals", "Life+LastWalk", "Panel+Titles", "OtherFurs" })
         {
             Check("changes for " + name, () =>
             {
@@ -721,6 +916,20 @@ internal sealed class Checks
                 return changed == part.GetNestedTypes(BindingFlags.NonPublic).Count(one => !one.Name.Contains((char)60)) + (name == "Panel+Titles" ? 1 : 0);
             });
         }
+    }
+
+    private const string FullPose = "{\"Id\":\"M.Full\",\"Age\":\"Adult\",\"From\":\"Sitting\",\"Seconds\":2,\"Repeats\":true,\"Shakes\":8,\"Keys\":[{\"At\":0},{\"At\":0.5,\"RightHand\":{\"On\":\"Mouth\",\"X\":0.1,\"ShakeY\":0.02},"
+        + "\"LeftFoot\":{\"Swing\":0.5},\"RightFoot\":{\"Toes\":10},\"Head\":{\"Nod\":5},\"Body\":{\"Roll\":3},\"Tail\":{\"Up\":9},\"Move\":{\"Y\":0.1}}],\"Things\":[{\"Model\":\"A/B\",\"On\":\"RightHand\",\"Scale\":0.5}]}";
+
+    /// <summary>As the game reads it.</summary>
+    private static T Parse<T>(string json) => (T)Deserialize(new BasicDeserializer(null), new SerializedObjectReaderWriter(new JsonMerger()).ReadJson("{\"" + typeof(T).Name + "\":" + json + "}").Get<SerializedObject>(typeof(T).Name), typeof(T));
+
+    /// <summary>Stands in for the poses of a town.</summary>
+    private static PoseMotion Find(string id)
+    {
+        if (ActionPose.All.FirstOrDefault(one => one.Name == id) is { } own) return new PoseMotion(own);
+        var (from, seconds) = id switch { "M.Walk" => ("Walking", 2f), "M.Stand" => ("Standing", 2f), "M.Long" => ("Standing", 5f), _ => (null, 0f) };
+        return from == null ? null : new PoseMotion(FilePose.From(new BeaverPoseSpec { Id = id, From = from, Seconds = seconds, Keys = ImmutableArray.Create(new BeaverPoseKey { Head = new BeaverPoseHead { Nod = 5f } }) }, out _));
     }
 }
 

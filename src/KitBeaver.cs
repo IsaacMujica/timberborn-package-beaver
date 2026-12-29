@@ -28,7 +28,7 @@ namespace BeaverKit
     /// What Package Beaver knows about one beaver or bot. Saved: memories, home, and where it is when it is away. Not saved: bonuses, work and needs,
     /// because the mod that set them sets them again when the beaver appears. So nothing stays behind when that mod is gone.
     /// </summary>
-    public sealed class KitBeaver : BaseComponent, IAwakableComponent, IPostInitializableEntity, IDeletableEntity, IPersistentEntity, IChildhoodInfluenced, IDeadNeededComponent
+    public sealed class KitBeaver : BaseComponent, IAwakableComponent, IPostInitializableEntity, IDeletableEntity, IPersistentEntity, IChildhoodInfluenced, IDeadNeededComponent, IEntityNamer
     {
         private static readonly ComponentKey SaveKey = new ComponentKey("BeaverKit.Beaver");
         private static readonly ListKey<string> MemoriesKey = new ListKey<string>("Memories");
@@ -36,6 +36,7 @@ namespace BeaverKit
         private static readonly PropertyKey<string> AwayKey = new PropertyKey<string>("Away");
         private static readonly PropertyKey<string> BodyKey = new PropertyKey<string>("Body");
         private static readonly PropertyKey<string> MakerKey = new PropertyKey<string>("Maker");
+        private static readonly PropertyKey<string> KindKey = new PropertyKey<string>("Kind");
         private static readonly AccessTools.FieldRef<Mortal, float> BodyGoesOn = AccessTools.FieldRefAccess<Mortal, float>("_bodyDisappearanceDay");
         private static readonly AccessTools.FieldRef<Mortal, string> DeathMessage = AccessTools.FieldRefAccess<Mortal, string>("_deathMessage");
         private static readonly AccessTools.FieldRef<Mortal, bool> DiedTragically = AccessTools.FieldRefAccess<Mortal, bool>("_dieTragically");
@@ -86,6 +87,31 @@ namespace BeaverKit
 
         /// <summary>The building that made this bot.</summary>
         internal string Maker { get; private set; }
+
+        // As it is saved, also while the mod of that kind is missing.
+        private string _kind;
+        private bool _kindKnown;
+
+        /// <summary>The kind of a bot. Null for the game's own and for one whose mod is missing.</summary>
+        internal string Kind
+        {
+            get
+            {
+                if (!_bot) return null;
+                if (!_kindKnown)
+                {
+                    // The name and the look of a new bot ask for it before anything else is ready.
+                    _kindKnown = true;
+                    if (!_fromSave)
+                    {
+                        FindId();
+                        _kind = BotKind.Choose(_town.Kinds.All, Births.BotMaker, Births.BotRecipe, LookRules.Roll(Id, "BeaverKit.Kind"))?.Id;
+                    }
+                }
+
+                return _town.Kinds.Find(_kind)?.Id;
+            }
+        }
 
         internal string AwayOwner { get; private set; }
 
@@ -198,6 +224,7 @@ namespace BeaverKit
             }
 
             _town.Habits.Install(this);
+            CheckKind();
             CheckRules();
             Life.TellAppeared(this);
             if (_was) Life.TellGrewUp(_was, this);
@@ -408,12 +435,43 @@ namespace BeaverKit
 
         // Rules from files
 
+        /// <summary>For the lines about who in a file.</summary>
+        internal Who Who => new Who(Id, _character.FirstName, _worker && _worker.Workplace ? _worker.Workplace.GetComponent<TemplateSpec>().TemplateName : null, _kit, _bot, Kind);
+
+        /// <summary>Needs that only some kinds of bots have rest in all other bots.</summary>
+        private void CheckKind()
+        {
+            if (!_bot) return;
+            var kind = Kind;
+            foreach (var need in _town.Kinds.All.SelectMany(one => one.OwnNeeds).Distinct()) SwitchNeed("BeaverKit.Kinds", need, _town.Kinds.Find(kind)?.OwnNeeds.Contains(need) == true);
+        }
+
+        internal bool SetKind(string kind)
+        {
+            if (!_ready || !Alive) return false;
+            (_kind, _kindKnown) = (kind, true);
+            CheckKind();
+            CheckRules();
+            GetComponent<BeaverLooks>().Show();
+            return true;
+        }
+
+        // The game asks for a name only once, when a bot is new. Below zero it asks the next one.
+        public int EntityNamerPriority => _bot && _town.Kinds.Find(Kind)?.NameLocKey != null ? 20 : -1;
+
+        /// <summary>With the number that the game would have given, so its own row of numbers has no gap.</summary>
+        public string GenerateEntityName()
+        {
+            var own = GetComponent<NumberedEntityNamer>().GenerateEntityName();
+            return _town.Kinds.Find(Kind)?.NameLocKey is { } key ? _town.Text(key, BotKind.NumberIn(own)) : own;
+        }
+
         internal bool Follows(Rule rule) => _rules.Contains(rule);
 
         private void CheckRules()
         {
             if (_town.Rules.Count == 0 || !_ready) return;
-            var who = new Who(Id, _character.FirstName, _worker && _worker.Workplace ? _worker.Workplace.GetComponent<TemplateSpec>().TemplateName : null, _kit, _bot);
+            var who = Who;
             foreach (var rule in _town.Rules)
             {
                 var follows = KitSettings.Bonuses && rule.Takes(who);
@@ -516,6 +574,7 @@ namespace BeaverKit
             if (person?.DiedOf is { Length: > 0 } cause) text += $"\ndied on day {person.DiedDay} of {cause}";
             foreach (var one in person?.Story ?? new LifeEvent[0]) text += $"\nday {one.Day}: {one.Kind} {(one.Text == "" ? "none" : one.Text)}";
             if (Maker != null) text += "\nmade in " + Maker;
+            if (_kind != null) text += "\nkind " + _kind + (Kind == null ? ", whose mod is missing" : "");
             foreach (var memory in Memories) text += $"\nmemory {memory.Key}: {memory.Value}";
             foreach (var bonus in _applied.Where(one => one.Value != 0f)) text += $"\nbonus {bonus.Key}: {bonus.Value:+0.00;-0.00}, total {Bonuses.Total(this, bonus.Key):0.00}";
             foreach (var need in _needsOff.Where(one => one.Value.Count > 0)) text += $"\nneed off {need.Key}: {string.Join(", ", need.Value)}";
@@ -528,13 +587,14 @@ namespace BeaverKit
 
         public void Save(IEntitySaver entitySaver)
         {
-            if (Memories.Count == 0 && _homeId == "" && AwayOwner == null && BodyHolder == null && Maker == null) return;
+            if (Memories.Count == 0 && _homeId == "" && AwayOwner == null && BodyHolder == null && Maker == null && _kind == null) return;
             var saver = entitySaver.GetComponent(SaveKey);
             if (Memories.Count > 0) saver.Set(MemoriesKey, Memories.Select(memory => Lines.Join(memory.Key, memory.Value)).ToList());
             if (_homeId != "") saver.Set(HomeKey, Lines.Join(_homeId, Lines.Number(HomeSince)));
             if (AwayOwner != null) saver.Set(AwayKey, Lines.Join(AwayOwner, AwayPlace));
             if (BodyHolder != null) saver.Set(BodyKey, BodyHolder);
             if (Maker != null) saver.Set(MakerKey, Maker);
+            if (_kind != null) saver.Set(KindKey, _kind);
         }
 
         public void Load(IEntityLoader entityLoader)
@@ -562,6 +622,7 @@ namespace BeaverKit
 
             if (loader.Has(BodyKey)) BodyHolder = loader.Get(BodyKey);
             if (loader.Has(MakerKey)) Maker = loader.Get(MakerKey);
+            if (loader.Has(KindKey)) _kind = loader.Get(KindKey);
         }
 
         /// <summary>The game keeps the value before its limits to itself.</summary>

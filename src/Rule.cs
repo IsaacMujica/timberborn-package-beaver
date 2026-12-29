@@ -12,6 +12,7 @@ namespace BeaverKit
         [Serialize] public string Id { get; init; }
         [Serialize] public ImmutableArray<string> Factions { get; init; }
         [Serialize] public string Age { get; init; }
+        [Serialize] public ImmutableArray<string> Kinds { get; init; }
         [Serialize] public float? Chance { get; init; }
         [Serialize] public ImmutableArray<string> Names { get; init; }
         [Serialize] public ImmutableArray<string> Workplaces { get; init; }
@@ -43,8 +44,10 @@ namespace BeaverKit
         internal static Rule From(BeaverRuleSpec spec, string faction, out string problem)
         {
             problem = null;
-            if (!spec.Factions.IsDefaultOrEmpty && !spec.Factions.Contains(faction)) return null;
-            problem = string.IsNullOrWhiteSpace(spec.Id) ? "it has no Id" : null;
+            var factions = BotKinds.FactionsOf(spec, spec.Factions);
+            if (factions.Count > 0 && !factions.Contains(faction)) return null;
+            var (id, kinds) = BotKinds.Of(spec, spec.Id, spec.Kinds);
+            problem = string.IsNullOrWhiteSpace(id) ? "it has no Id" : null;
             if (problem != null) return null;
             var rule = new Rule
             {
@@ -54,7 +57,7 @@ namespace BeaverKit
                 _injuryFactor = spec.InjuryFactor ?? 1f
             };
             // Unlike a look, a rule can't be given by code. So without any line about who, it is for everybody.
-            problem = rule.Read(spec.Id, spec.Age, spec.Chance, spec.Names.IsDefault ? null : spec.Names, spec.Workplaces.IsDefault ? null : spec.Workplaces, spec.NoJob, 1f);
+            problem = rule.Read(id, spec.Age, spec.Chance, spec.Names.IsDefault ? null : spec.Names, spec.Workplaces.IsDefault ? null : spec.Workplaces, spec.NoJob, 1f, kinds);
             if (problem == null && rule._bonuses.Count == 0 && rule._needsOff.Count == 0 && rule._workShare == 1f && rule._injuryFactor == 1f && string.IsNullOrEmpty(spec.TitleLocKey) && spec.Habit == null)
             {
                 problem = "it does nothing: no Bonuses, NeedsOff, WorkShare, InjuryFactor, TitleLocKey or Habit";

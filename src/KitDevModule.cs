@@ -15,8 +15,11 @@ namespace BeaverKit
         private readonly LookPainter _painter;
         private readonly FarHats _farHats;
         private readonly Actions _actions;
+        private readonly Poser _poser;
+        private readonly Moments _moments;
+        private readonly WorkshopWindow _workshop;
 
-        public KitDevModule(EntitySelectionService selection, QuickNotificationService notifications, LookBook book, LookPainter painter, FarHats farHats, Actions actions)
+        public KitDevModule(EntitySelectionService selection, QuickNotificationService notifications, LookBook book, LookPainter painter, FarHats farHats, Actions actions, Poser poser, Moments moments, WorkshopWindow workshop)
         {
             _selection = selection;
             _notifications = notifications;
@@ -24,9 +27,13 @@ namespace BeaverKit
             _painter = painter;
             _farHats = farHats;
             _actions = actions;
+            _poser = poser;
+            _moments = moments;
+            _workshop = workshop;
         }
 
         public DevModuleDefinition GetDefinition() => new DevModuleDefinition.Builder()
+            .AddMethod(DevMethod.Create("Package Beaver: open the beaver workshop", _workshop.Toggle))
             .AddMethod(DevMethod.Create("Package Beaver: give the selected beaver the next look", NextLook))
             .AddMethod(DevMethod.Create("Package Beaver: take all given looks from the selected beaver", TakeAll))
             .AddMethod(DevMethod.Create("Package Beaver: looks of the selected beaver", OfSelected))
@@ -74,7 +81,7 @@ namespace BeaverKit
             Say(beaver.Report());
         }
 
-        private void Report() => Say(Looks.Report() + "\n" + _painter.Report + "\n" + _farHats.Report + "\n" + _actions.Report + "\n" + Town.Current?.Report());
+        private void Report() => Say(Looks.Report() + "\n" + _painter.Report + "\n" + _farHats.Report + "\n" + _actions.Report + "\n" + _poser.Report + "\n" + _moments.Report + "\n" + Town.Current?.Report());
 
         private void Say(string text)
         {

@@ -97,7 +97,7 @@ namespace BeaverKit
         private RenderTexture Draw(Texture fur, List<Texture> marks, Color? dye, int largest)
         {
             var (width, height) = Size(fur, largest);
-            var picture = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
+            var picture = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default)
             {
                 name = "BeaverKit " + fur.name, useMipMap = true, autoGenerateMips = false, wrapMode = fur.wrapMode, filterMode = fur.filterMode, anisoLevel = fur.anisoLevel
             };
