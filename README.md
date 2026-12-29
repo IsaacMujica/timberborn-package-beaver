@@ -4,6 +4,8 @@ A Timberborn mod with two sides. Players get a family book for their beavers. Mo
 
 [Steam Workshop page](https://steamcommunity.com/sharedfiles/filedetails/?id=3865357342) · [All my Timberborn mods](https://github.com/IsaacMujica/timberborn-mods)
 
+**This is a tool pack, not the mod that changes your game.** It was made from [Better Beavers](https://github.com/IsaacMujica/timberborn-better-beavers), which needs it, and other mods can build on it too. For new hats, fur and tails, get Better Beavers. On its own, Package Beaver only adds the family book.
+
 ![A Folktails beaver with freckles and a leaf hat, both from the sample mod](pictures/1-folktails-freckles-and-leaf-hat.jpg)
 
 ## What it does for players
