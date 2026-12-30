@@ -102,6 +102,6 @@ Thank you to **Lone Faerie** and **Bobingabout**, who took the time to answer qu
 
 ## About
 
-Version described: 0.14.0.4, for Timberborn 1.1.2.9.
+Version described: 0.14.0.5, for Timberborn 1.1.2.9.
 
 Licence: MIT. Made with the help of AI: AI tools were used to write, test and document this mod.

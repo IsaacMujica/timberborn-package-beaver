@@ -79,6 +79,7 @@ namespace BeaverKit
             if (_rules.Count == 0) return;
             _events.Register(this);
             Life.Died += OnDied;
+            KitSettings.Changed += OnSettings;
             if (Any(MomentRule.Firework)) Patches.Use(typeof(Fireworks));
             _states = _rules.Where(rule => rule.IsState).ToList();
             _meetings = Any(MomentRule.MeetsSomebody);
@@ -89,6 +90,7 @@ namespace BeaverKit
         public void Unload()
         {
             Life.Died -= OnDied;
+            KitSettings.Changed -= OnSettings;
             if (Current == this) Current = null;
         }
 
@@ -115,9 +117,10 @@ namespace BeaverKit
 
         public void UpdateSingleton()
         {
-            if (!KitSettings.Moments || !KitSettings.Moves || !_town.Started) return;
+            if (!KitSettings.Moves || !_town.Started) return;
+            // What a mod asked for with PlayNear is no moment of a file, so that switch doesn't count for it.
             if (_soon.Count > 0) Begin();
-            if (_looks) LookAround();
+            if (_looks && KitSettings.Moments) LookAround();
         }
 
         /// <summary>A mod has hidden something: what plays because of it ends.</summary>
@@ -126,6 +129,20 @@ namespace BeaverKit
             _soon.RemoveAll(soon => soon.Rule != null && Looks.IsHidden(soon.Rule.Id));
             foreach (var beaver in _seen.Keys) if (_poser.PlayedBy(beaver) is { } owner && _rules.Any(rule => rule.Id == owner && Looks.IsHidden(rule.Id))) _poser.Stop(beaver);
             Actions.Current?.Refresh();
+        }
+
+        /// <summary>The player has switched moments off: what plays because of one ends now, or a limp would go on for good. What a mod starts by itself goes on.</summary>
+        private void OnSettings()
+        {
+            if (KitSettings.Moments) return;
+            _soon.RemoveAll(soon => soon.Rule != null);
+            foreach (var beaver in _town.Beavers) if (_poser.PlayedBy(beaver) is { } owner && _rules.Any(rule => rule.Id == owner)) _poser.Stop(beaver);
+            // Nobody looks while it is off. Switched on again, a beaver must not do now what it did long ago.
+            foreach (var seen in _seen.Values)
+            {
+                seen.Sleeps = false;
+                seen.Past.Clear();
+            }
         }
 
         /// <summary>For Poses.PlayNear.</summary>

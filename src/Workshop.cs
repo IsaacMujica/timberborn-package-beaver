@@ -20,7 +20,7 @@ namespace BeaverKit
     public sealed class Workshop : IUnloadableSingleton
     {
         private const string Owner = "LocalAI.BeaverKit.Workshop";
-        private const string Version = "0.14.0.4", Game = "1.1.2.9";
+        private const string Version = "0.14.0.5", Game = "1.1.2.9";
 
         private readonly ModRepository _mods;
         private readonly LookBook _book;

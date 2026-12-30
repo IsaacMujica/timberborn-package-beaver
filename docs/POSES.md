@@ -97,11 +97,11 @@ Parts of a key. All numbers may be left out and are 0 then. Lengths are tiles fo
 
 ## When the game runs fast
 
-Everything here follows the speed of the game. Above x3 a pose that plays once would be over before anyone sees it, so it doesn't start, and one that is running ends. Poses with `Repeats`, such as a limp, and the places in buildings go on. The player can switch this off in Mod Settings, or switch off all animations there.
+Everything here follows the speed of the game. Above x3 a pose that plays once would be over before anyone sees it, so it doesn't start, and one that is running ends. Poses with `Repeats`, such as a limp, and the places in buildings go on. The player can switch this off in Mod Settings, or switch off all moments or all animations there. Then what a moment has started ends at once.
 
 ## From code
 
-`Poses.Play(beaver, "YourMod", "YourMod.Wave")` for a moment that only you know, and `Poses.Stop`. False means that it can't play now, also because the game runs faster than x3 and the pose plays only once: go on without it. Every pose that isn't from `Walking` ends when the beaver walks away, so keep it where it is, for example with `Habits.Wait`. `Poses.PlayNear(place, tiles, "YourMod", pose)` asks everybody near, `Poses.Has` and `Poses.Playing` tell, and `Poses.SetShown("YourMod.", false)` hides all your moments and actions for a switch in your own settings.
+`Poses.Play(beaver, "YourMod", "YourMod.Wave")` for a moment that only you know, and `Poses.Stop`. False means that it can't play now, also because the game runs faster than x3 and the pose plays only once: go on without it. Every pose that isn't from `Walking` ends when the beaver walks away, so keep it where it is, for example with `Habits.Wait`. `Poses.PlayNear(place, tiles, "YourMod", pose)` asks everybody near (it is no moment, so the player's switch for moments doesn't count for it), `Poses.Has` and `Poses.Playing` tell, and `Poses.SetShown("YourMod.", false)` hides all your moments and actions for a switch in your own settings.
 
 ## When something is wrong
 
