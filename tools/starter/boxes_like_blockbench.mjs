@@ -11,4 +11,4 @@ const clip=new T.AnimationClip('animation.walk',1,[new T.QuaternionKeyframeTrack
 s.updateMatrixWorld(true);
 const e=await new GLTFExporter().parseAsync(s,{binary:true,animations:[clip]});fs.writeFileSync(process.argv[2],Buffer.from(e));
 // what three itself shows at a quarter second
-const mix=new T.AnimationMixer(s);mix.clipAction(clip).play();mix.setTime(.25);s.updateMatrixWorld(true);const o=[];s.traverse(m=>{if(m.isMesh){const p=m.geometry.attributes.position;for(let i=0;i<p.count;i++){const v=new T.Vector3().fromBufferAttribute(p,i).applyMatrix4(m.matrixWorld);o.push([-v.x,v.y,v.z])}}});fs.writeFileSync('/tmp/w/pb/boxes.json',JSON.stringify(o));
+const mix=new T.AnimationMixer(s);mix.clipAction(clip).play();mix.setTime(.25);s.updateMatrixWorld(true);const o=[];s.traverse(m=>{if(m.isMesh){const p=m.geometry.attributes.position;for(let i=0;i<p.count;i++){const v=new T.Vector3().fromBufferAttribute(p,i).applyMatrix4(m.matrixWorld);o.push([-v.x,v.y,v.z])}}});fs.writeFileSync('boxes.json',JSON.stringify(o));

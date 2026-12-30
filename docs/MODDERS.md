@@ -4,6 +4,8 @@ Package Beaver lets mods change beavers one at a time, and lets several mods sha
 
 Most of it needs no code: you write normal blueprint files, as everywhere in Timberborn. For the rest you call `BeaverKit.dll`. There is nothing to copy into your mod.
 
+**New here?** `FIRST-MOD.md` makes a small mod in four steps, and shows how a real one, Better Beavers, does it.
+
 | You want to | Use | Without code |
 |---|---|---|
 | Change how they look: fur, marks, dye, hats, things on the back, another body, portraits. Bots too | `Looks` | yes, a `BeaverLookSpec` file |

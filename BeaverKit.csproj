@@ -3,7 +3,7 @@
        Unity and Harmony come from NuGet at build time only. -->
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
-    <Version>0.14.0.5</Version>
+    <Version>0.14.0.6</Version>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Nullable>disable</Nullable>
     <LangVersion>latest</LangVersion>

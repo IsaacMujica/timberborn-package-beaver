@@ -10,6 +10,8 @@ At the top, choose your mod. Only mods in `Documents/Timberborn/Mods` are there,
 
 ## Model
 
+![The tab Model: a body with a point at each joint, and its size](pictures/workshop-model.jpg)
+
 Your model on a small stage, with a point at each joint. **Adult**, **Kit** and **Bot** choose whose animations it gets; for the bot a bot has to live in the town.
 
 - **Drag a point** to where the body should bend. The other side goes with it. Drag beside the body to turn the stage; the wheel makes it larger.
@@ -18,6 +20,8 @@ Your model on a small stage, with a point at each joint. **Adult**, **Kit** and 
 - When a file can't be used, the line at the bottom says why.
 
 ## Animations
+
+![The tab Animations: the new body and the game's beaver dance side by side, with the list in colors](pictures/workshop-animations.jpg)
 
 All animations of the game on your model, with the game's beaver beside it.
 
@@ -33,6 +37,8 @@ The colors are measured, not judged by an eye: how far the skin is stretched and
 Click one to see it, and repair it with three sliders: **Arms swing**, **Higher** and **Hands apart**. If many are red, put the joints right first.
 
 ## New animation
+
+![The tab New animation: a point at each part that can be dragged, and the line of time](pictures/workshop-new-animation.jpg)
 
 A movement for the game's own beaver, kit or bot. It plays on new models too, except those with `"Copy": false`.
 

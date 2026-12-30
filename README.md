@@ -30,10 +30,11 @@ Everything else comes from the mods that use Package Beaver: new furs, marks, ha
 
 ## For modders
 
-Start with [docs/MODDERS.md](docs/MODDERS.md). In your manifest, use the Id `LocalAI.BeaverKit`.
+Start with [docs/FIRST-MOD.md](docs/FIRST-MOD.md), your first mod in four steps with a real example. [docs/MODDERS.md](docs/MODDERS.md) has the rest. In your manifest, use the Id `LocalAI.BeaverKit`.
 
 | Page | What it explains |
 |---|---|
+| [FIRST-MOD.md](docs/FIRST-MOD.md) | a small mod in four steps, and how Better Beavers does it |
 | [WORKSHOP.md](docs/WORKSHOP.md) | the window in the game that tries models and animations and writes the files |
 | [MODELS.md](docs/MODELS.md) | a new body from one `.glb` file, with the game's own animations |
 | [POSES.md](docs/POSES.md) | poses and animations from files, and the moments they play at |
@@ -102,6 +103,6 @@ Thank you to **Lone Faerie** and **Bobingabout**, who took the time to answer qu
 
 ## About
 
-Version described: 0.14.0.5, for Timberborn 1.1.2.9.
+Version described: 0.14.0.6, for Timberborn 1.1.2.9.
 
 Licence: MIT. Made with the help of AI: AI tools were used to write, test and document this mod.

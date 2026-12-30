@@ -2,7 +2,7 @@
   <!-- BeaverKitAssembly: the path of BeaverKit.dll. Private="false", so that no copy of it lands in this mod. -->
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
-    <Version>0.14.0.5</Version>
+    <Version>0.14.0.6</Version>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <LangVersion>latest</LangVersion>
     <DebugType>none</DebugType>

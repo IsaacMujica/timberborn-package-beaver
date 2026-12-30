@@ -46,10 +46,10 @@ internal static class WorkshopChecks
         var practice = Path.Combine(CopyChecks.Here(), "models", "PracticeBody.glb");
         yield return ("workshop: a new mod has a manifest that asks for Package Beaver, and a model that can be read", () => InFolder(mods =>
         {
-            var mod = WorkshopFiles.NewMod(mods, "my river otters", practice, "0.14.0.5", "1.1.2.9");
+            var mod = WorkshopFiles.NewMod(mods, "my river otters", practice, "0.14.0.6", "1.1.2.9");
             var manifest = JObject.Parse(File.ReadAllText(Path.Combine(mod.Folder, "manifest.json")));
             return mod.Id == "MyRiverOtters" && (string)manifest["Id"] == mod.Id && (string)manifest["Name"] == "my river otters" && (string)manifest["RequiredMods"][0]["Id"] == "LocalAI.BeaverKit"
-                && (string)manifest["RequiredMods"][0]["MinimumVersion"] == "0.14.0.5" && WorkshopFiles.Models(mod.Folder).Single() == "BeaverModels/MyRiverOtters.glb"
+                && (string)manifest["RequiredMods"][0]["MinimumVersion"] == "0.14.0.6" && WorkshopFiles.Models(mod.Folder).Single() == "BeaverModels/MyRiverOtters.glb"
                 && GlbFile.Read(File.ReadAllBytes(Path.Combine(mod.Folder, WorkshopFiles.Models(mod.Folder)[0]))).Corners.Count > 100;
         }));
         yield return ("workshop: a mod that is there already is never written over", () => InFolder(mods =>

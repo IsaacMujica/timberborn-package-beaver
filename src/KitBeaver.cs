@@ -55,6 +55,7 @@ namespace BeaverKit
         private bool _bot;
         private bool _fromSave;
         private bool _ready;
+        // Not saved on purpose: a body in a loaded town is told once more, with AlreadyDead, for mods that care for bodies. The game itself reports only the death of the living.
         private bool _deathTold;
         private bool _changingBonus;
         private bool _listensToBonuses;
