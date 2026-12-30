@@ -1,13 +1,13 @@
 {
   "Name": "Package Beaver sample: new models",
-  "Version": "0.14.0.6",
+  "Version": "0.14.0.7",
   "Id": "LocalAI.BeaverKitSampleModels",
   "MinimumGameVersion": "1.1.2.9",
   "Description": "Sample for modders, without code. One beaver in ten is an otter, one in twenty a small dragon with wings, and one in twenty a hen that moves in its own way. Half of the bots that Folktails build are Porters, barrels that carry more and walk slower. Half of those of Iron Teeth are Dashers, which are fast and carry less.",
   "RequiredMods": [
     {
       "Id": "LocalAI.BeaverKit",
-      "MinimumVersion": "0.14.0.6"
+      "MinimumVersion": "0.14.0.7"
     }
   ],
   "OptionalMods": []

@@ -41,6 +41,17 @@ namespace BeaverKit
 
         internal float EveryHours { get; private set; }
 
+        /// <summary>After an error it is off until the next load.</summary>
+        internal bool Broken { get; private set; }
+
+        /// <summary>Only this one is switched off. An error here must never reach the game, or the game stops.</summary>
+        internal void Break(Exception error)
+        {
+            if (Broken) return;
+            Broken = true;
+            Log.Problem($"the moment {Id} is off until the next load, after an error: {error}");
+        }
+
         /// <summary>It lasts for a while, so it is looked for and not announced.</summary>
         internal bool IsState => States.Contains(When);
 
@@ -57,7 +68,7 @@ namespace BeaverKit
         /// <summary>`luck` is from 0 to 1, new for each time.</summary>
         internal bool IsLucky(float luck) => luck < _chance;
 
-        internal bool IsForNow(Who who) => Takes(who) && Motion.IsFor(who.Kit, who.Bot) && !Looks.IsHidden(Id);
+        internal bool IsForNow(Who who) => !Broken && Takes(who) && Motion.IsFor(who.Kit, who.Bot) && !Looks.IsHidden(Id);
 
         /// <summary>Null, with the reason, when it can't be. One for another faction gives null without a reason.</summary>
         internal static MomentRule From(BeaverMomentSpec spec, string faction, Func<string, Motion> poses, out string problem)

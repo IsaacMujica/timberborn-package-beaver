@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -67,27 +68,40 @@ namespace BeaverKit
             for (var i = _teams.Count - 1; i >= 0; i--)
             {
                 var team = _teams[i];
-                if (!team.Beaver || !team.Vehicle || !team.Beaver.Alive || !KitSettings.Moves)
+                try
                 {
-                    End(team);
-                    continue;
+                    Go(team);
                 }
-
-                team.Follow();
-                if (team.Leans) continue;
-                if (team.Pushes)
+                catch (Exception error)
                 {
-                    if (!PushFor(team.Beaver).Ready(team.Beaver)) continue;
-                    PushFor(team.Beaver).Set(team.Beaver, true);
+                    _teams.Remove(team);
+                    Log.Once($"the cart of {team.Owner} is let go after an error: {error}");
                 }
-                else
-                {
-                    if (team.Beaver.IsKit || team.Beaver.IsBot || !_clip.GiveTo(team.Beaver)) continue;
-                    team.Beaver.GetComponent<CharacterAnimator>().SetBool(PullClip.Parameter, true);
-                }
-
-                team.Leans = true;
             }
+        }
+
+        private void Go(Team team)
+        {
+            if (!team.Beaver || !team.Vehicle || !team.Beaver.Alive || !KitSettings.Moves)
+            {
+                End(team);
+                return;
+            }
+
+            team.Follow();
+            if (team.Leans) return;
+            if (team.Pushes)
+            {
+                if (!PushFor(team.Beaver).Ready(team.Beaver)) return;
+                PushFor(team.Beaver).Set(team.Beaver, true);
+            }
+            else
+            {
+                if (team.Beaver.IsKit || team.Beaver.IsBot || !_clip.GiveTo(team.Beaver)) return;
+                team.Beaver.GetComponent<CharacterAnimator>().SetBool(PullClip.Parameter, true);
+            }
+
+            team.Leans = true;
         }
 
         private Team Find(KitBeaver beaver)
@@ -119,7 +133,7 @@ namespace BeaverKit
                     RightHand = Handle, LeftHand = Handle, Body = new BeaverPoseBody { Lean = 12f }
                 })
             }, out var problem);
-            return new PoseMotion(pose ?? throw new System.InvalidOperationException(problem));
+            return new PoseMotion(pose ?? throw new InvalidOperationException(problem));
         }
 
         private sealed class Team

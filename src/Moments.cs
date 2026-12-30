@@ -167,7 +167,18 @@ namespace BeaverKit
         [OnEvent]
         public void OnBuildingFinished(EnteredFinishedStateEvent finished)
         {
-            var building = finished.BlockObject;
+            try
+            {
+                Finished(finished.BlockObject);
+            }
+            catch (Exception error)
+            {
+                Log.Once("moments don't count a finished building, after an error: " + error);
+            }
+        }
+
+        private void Finished(BlockObject building)
+        {
             var name = building.GetComponent<TemplateSpec>()?.TemplateName;
             if (name == null) return;
             if (_states.Any(rule => rule.When == MomentRule.NearBuilding && rule.IsForBuilding(name))) _buildings.Add(building);
@@ -197,18 +208,34 @@ namespace BeaverKit
             if (!KitSettings.Moments || !_town.Started) return;
             foreach (var rule in _rules)
             {
-                if (rule.When != when || fits?.Invoke(rule) == false) continue;
-                foreach (var beaver in _town.Beavers)
+                try
                 {
-                    if (IsHere(beaver) && (place == null || IsNear(beaver, place.Value, rule.Within)) && MayStart(rule, beaver)) Expect(new Soon(beaver, rule));
+                    if (rule.Broken || rule.When != when || fits?.Invoke(rule) == false) continue;
+                    foreach (var beaver in _town.Beavers)
+                    {
+                        if (IsHere(beaver) && (place == null || IsNear(beaver, place.Value, rule.Within)) && MayStart(rule, beaver)) Expect(new Soon(beaver, rule));
+                    }
+                }
+                catch (Exception error)
+                {
+                    rule.Break(error);
                 }
             }
         }
 
         private void Happened(string when, KitBeaver beaver, string need = null)
         {
-            if (!KitSettings.Moments || !_town.Started || !IsHere(beaver)) return;
-            foreach (var rule in _rules) if (rule.When == when && (rule.Need == null || rule.Need == need) && MayStart(rule, beaver)) Expect(new Soon(beaver, rule));
+            foreach (var rule in _rules)
+            {
+                try
+                {
+                    if (rule.When == when && KitSettings.Moments && _town.Started && IsHere(beaver) && (rule.Need == null || rule.Need == need) && MayStart(rule, beaver)) Expect(new Soon(beaver, rule));
+                }
+                catch (Exception error)
+                {
+                    rule.Break(error);
+                }
+            }
         }
 
         private void Expect(Soon soon)
@@ -224,16 +251,32 @@ namespace BeaverKit
             {
                 var soon = _soon[i];
                 if (Time.time < soon.From) continue;
-                // It eats or charges on until it is full. What it does because of that waits until it comes out.
-                if (soon.Rule?.When == MomentRule.NeedIsFine && soon.Beaver && soon.Beaver.Alive && soon.Beaver.GetComponent<Enterer>().IsInside)
+                try
                 {
-                    soon.From = Time.time;
-                    continue;
+                    if (!IsDone(soon)) continue;
+                }
+                catch (Exception error)
+                {
+                    if (soon.Rule != null) soon.Rule.Break(error);
+                    else soon.Motion.Break(error);
                 }
 
-                if (soon.Beaver && soon.Beaver.Alive && Time.time < soon.From + StillFresh && !Start(soon.Beaver, soon.Owner, soon.Motion, soon.Rule?.AlsoInNeed == true)) continue;
                 _soon.RemoveAt(i);
             }
+        }
+
+        /// <summary>It has begun, or it is too late for it.</summary>
+        private bool IsDone(Soon soon)
+        {
+            if (!soon.Beaver || !soon.Beaver.Alive || soon.Motion.Broken) return true;
+            // It eats or charges on until it is full. What it does because of that waits until it comes out.
+            if (soon.Rule?.When == MomentRule.NeedIsFine && soon.Beaver.GetComponent<Enterer>().IsInside)
+            {
+                soon.From = Time.time;
+                return false;
+            }
+
+            return Time.time >= soon.From + StillFresh || Start(soon.Beaver, soon.Owner, soon.Motion, soon.Rule?.AlsoInNeed == true);
         }
 
         // Looking for what lasts a while
@@ -254,13 +297,24 @@ namespace BeaverKit
                 }
 
                 var beaver = _round[_next++];
-                if (beaver && beaver.Alive) Look(beaver);
+                if (!beaver || !beaver.Alive) continue;
+                if (!_seen.TryGetValue(beaver, out var seen)) _seen[beaver] = seen = new Seen();
+                if (seen.Broken) continue;
+                try
+                {
+                    Look(beaver, seen);
+                }
+                catch (Exception error)
+                {
+                    // Something of the game is missing on this one. It lives on without moments.
+                    seen.Broken = true;
+                    Log.Once("a beaver or bot is left out of moments that last, after an error: " + error);
+                }
             }
         }
 
-        private void Look(KitBeaver beaver)
+        private void Look(KitBeaver beaver, Seen seen)
         {
-            if (!_seen.TryGetValue(beaver, out var seen)) _seen[beaver] = seen = new Seen();
             var behavior = beaver.GetComponent<BehaviorManager>();
             // It sleeps for hours, so one look in a while is enough.
             seen.Sleeps = behavior.IsRunningBehavior<SleepNeedBehavior>() && behavior.IsRunningExecutor<ApplyEffectExecutor>();
@@ -268,22 +322,34 @@ namespace BeaverKit
             var walks = here && IsWalking(beaver);
             foreach (var rule in _states)
             {
-                if (!here || !Holds(rule, beaver, behavior, walks))
+                try
                 {
-                    seen.Past.Remove(rule);
-                    if (_poser.PlayedBy(beaver) == rule.Id) _poser.Stop(beaver);
-                    continue;
+                    LookFor(rule, beaver, seen, behavior, here, walks);
                 }
-
-                if (seen.Past.Contains(rule) || Poser.IsTooFast(rule.Motion) || !_poser.CanPlay(beaver) || !rule.IsForNow(beaver.Who) || !IsTime(rule, seen)) continue;
-                if (!rule.IsLucky((float)_luck.NextDouble())) Done(rule, seen);
-                else if (Start(beaver, rule.Id, rule.Motion, rule.AlsoInNeed)) Done(rule, seen);
+                catch (Exception error)
+                {
+                    rule.Break(error);
+                }
             }
 
             if (!walks || !_meetings) return;
             _walkers.Add(beaver);
             Greet(beaver, _walkers);
             Greet(beaver, _walkersBefore);
+        }
+
+        private void LookFor(MomentRule rule, KitBeaver beaver, Seen seen, BehaviorManager behavior, bool here, bool walks)
+        {
+            if (!here || rule.Broken || !Holds(rule, beaver, behavior, walks))
+            {
+                seen.Past.Remove(rule);
+                if (_poser.PlayedBy(beaver) == rule.Id) _poser.Stop(beaver);
+                return;
+            }
+
+            if (seen.Past.Contains(rule) || Poser.IsTooFast(rule.Motion) || !_poser.CanPlay(beaver) || !rule.IsForNow(beaver.Who) || !IsTime(rule, seen)) return;
+            if (!rule.IsLucky((float)_luck.NextDouble())) Done(rule, seen);
+            else if (Start(beaver, rule.Id, rule.Motion, rule.AlsoInNeed)) Done(rule, seen);
         }
 
         /// <summary>Two that come towards each other. Each one decides alone if it does something.</summary>
@@ -449,7 +515,7 @@ namespace BeaverKit
         {
             internal readonly HashSet<MomentRule> Past = new HashSet<MomentRule>();
             internal readonly Dictionary<MomentRule, double> Next = new Dictionary<MomentRule, double>();
-            internal bool Sleeps;
+            internal bool Sleeps, Broken;
         }
 
         private static class Fireworks

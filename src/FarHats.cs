@@ -48,7 +48,16 @@ namespace BeaverKit
             var eye = _camera.Transform.position;
             for (var i = _worn.Count - 1 - _turn; i >= 0; i -= Turns)
             {
-                if (_worn[i].Thing) Look(_worn[i], eye);
+                try
+                {
+                    if (_worn[i].Thing) Look(_worn[i], eye);
+                }
+                catch (Exception error)
+                {
+                    // It is drawn as it is now, and not looked at any more.
+                    _worn.RemoveAt(i);
+                    Log.Once("a hat is drawn from any distance, after an error: " + error);
+                }
             }
         }
 

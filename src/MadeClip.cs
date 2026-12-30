@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using HarmonyLib;
 using Timberborn.BaseComponentSystem;
+using Timberborn.TimbermeshAnimations;
 using Unity.Collections;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -92,6 +93,9 @@ namespace BeaverKit
             var parts = ((Component)_hidden.AnimatorOf.GetValue(control)).GetComponentsInChildren(_hidden.BodyUpdater, true);
             return parts.FirstOrDefault(part => _hidden.ClipsOf(part)?.Contains(_name) == true)?.transform;
         }
+
+        /// <summary>The animator that plays the clip, also while the beaver is hidden: a search from its parts upwards finds nothing then.</summary>
+        internal IAnimator AnimatorOf(BaseComponent beaver) => _hidden.AnimatorOf.GetValue(beaver.AllComponents.Single(_hidden.Control.IsInstanceOfType)) as IAnimator;
 
         public void Dispose()
         {

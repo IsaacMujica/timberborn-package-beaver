@@ -101,11 +101,24 @@ namespace BeaverKit
         {
             for (var i = _worn.Count - 1; i >= 0; i--)
             {
+                // More than one goes when the look of a body has failed below.
+                if (i >= _worn.Count) continue;
                 var body = _worn[i];
                 // Its beaver was deleted, or stands inside a building where nobody sees it.
                 if (!body.Thing) _worn.RemoveAt(i);
                 else if (body.Glb != null) Follow(body, false);
-                else if (body.Animator != null && body.Thing.activeInHierarchy) Copy(body, false);
+                else if (body.Animator != null && body.Thing.activeInHierarchy)
+                {
+                    try
+                    {
+                        Copy(body, false);
+                    }
+                    catch (Exception error)
+                    {
+                        TakeOff(body);
+                        body.Failed?.Invoke(error);
+                    }
+                }
             }
         }
 

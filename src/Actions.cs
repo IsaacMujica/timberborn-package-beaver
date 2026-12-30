@@ -134,11 +134,18 @@ namespace BeaverKit
 
         private void Try(Act act)
         {
-            if (!KitSettings.Moves || !act.Beaver || !act.Beaver.Alive) return;
-            if (Looks.IsHidden(act.Rule.Id)) act.Set(false);
-            else if (act.On || act.Rule.Motion.Failed(act.Beaver)) return;
-            else if (act.Rule.Motion.Ready(act.Beaver) && act.IsTurn()) act.Set(true);
-            else _waiting = true;
+            try
+            {
+                if (!KitSettings.Moves || !act.Beaver || !act.Beaver.Alive) return;
+                if (Looks.IsHidden(act.Rule.Id)) act.Set(false);
+                else if (act.On || act.Rule.Motion.Failed(act.Beaver)) return;
+                else if (act.Rule.Motion.Ready(act.Beaver) && act.IsTurn()) act.Set(true);
+                else _waiting = true;
+            }
+            catch (Exception error)
+            {
+                act.Rule.Motion.Break(error);
+            }
         }
 
         /// <summary>A mod has hidden something or shows it again.</summary>
@@ -227,13 +234,26 @@ namespace BeaverKit
 
             if (_rules.Any(rule => rule.Stay > 0f)) Patches.Use(typeof(Meals));
             _places = GetComponent<SlotManager>();
-            _places.EntererAssignedToSlot += OnCame;
-            _places.EntererUnassignedFromSlot += OnLeft;
+            _places.EntererAssignedToSlot += (_, enterer) => Safely(OnCame, enterer);
+            _places.EntererUnassignedFromSlot += (_, enterer) => Safely(OnLeft, enterer);
         }
 
         internal float StayOf(KitBeaver beaver) => _places == null ? 0f : _actions.StayOf(beaver);
 
-        private void OnCame(object sender, Enterer enterer)
+        /// <summary>The game is in the middle of putting a beaver somewhere, so an error of ours must not reach it.</summary>
+        private static void Safely(Action<Enterer> what, Enterer enterer)
+        {
+            try
+            {
+                what(enterer);
+            }
+            catch (Exception error)
+            {
+                Log.Once("a beaver does the game's own animation at its place, after an error: " + error);
+            }
+        }
+
+        private void OnCame(Enterer enterer)
         {
             var beaver = KitBeaver.Of(enterer);
             if (!beaver) return;
@@ -248,7 +268,7 @@ namespace BeaverKit
             }
         }
 
-        private void OnLeft(object sender, Enterer enterer)
+        private void OnLeft(Enterer enterer)
         {
             var beaver = KitBeaver.Of(enterer);
             if (beaver) _actions.Stop(beaver);
@@ -266,15 +286,22 @@ namespace BeaverKit
         {
             private static void Postfix(InventoryNeedBehavior __instance, BehaviorAgent agent, ref Decision __result)
             {
-                // Only right after a portion does the game want to be asked again without anything to do until then.
-                if (!__result.ShouldReturnToBehavior || __result.Executor != null || __result.ShouldReleaseNow) return;
-                var spots = __instance.GetComponent<ActionSpots>();
-                var beaver = spots ? KitBeaver.Of(agent) : null;
-                var hours = beaver ? spots.StayOf(beaver) : 0f;
-                var wait = hours > 0f ? agent.GetComponent<WaitExecutor>() : null;
-                if (!wait) return;
-                wait.LaunchForSpecifiedTime(hours);
-                __result = Decision.ReturnWhenFinished(wait);
+                try
+                {
+                    // Only right after a portion does the game want to be asked again without anything to do until then.
+                    if (!__result.ShouldReturnToBehavior || __result.Executor != null || __result.ShouldReleaseNow) return;
+                    var spots = __instance.GetComponent<ActionSpots>();
+                    var beaver = spots ? KitBeaver.Of(agent) : null;
+                    var hours = beaver ? spots.StayOf(beaver) : 0f;
+                    var wait = hours > 0f ? agent.GetComponent<WaitExecutor>() : null;
+                    if (!wait) return;
+                    wait.LaunchForSpecifiedTime(hours);
+                    __result = Decision.ReturnWhenFinished(wait);
+                }
+                catch (Exception error)
+                {
+                    Log.Once("a beaver doesn't wait after a portion, after an error: " + error);
+                }
             }
         }
     }

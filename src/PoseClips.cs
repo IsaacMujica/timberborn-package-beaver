@@ -23,13 +23,65 @@ namespace BeaverKit
 
         internal abstract bool IsFor(bool kit, bool bot);
 
+        /// <summary>After an error nobody plays it any more until the next load.</summary>
+        internal bool Broken { get; private set; }
+
         /// <summary>True once Set can be called. The first beaver may have to wait for a few frames.</summary>
-        internal abstract bool Ready(KitBeaver beaver);
+        internal bool Ready(KitBeaver beaver)
+        {
+            if (Broken) return false;
+            try
+            {
+                return IsReady(beaver);
+            }
+            catch (Exception error)
+            {
+                Break(error);
+                return false;
+            }
+        }
 
         /// <summary>It never will be ready for a body like this.</summary>
-        internal abstract bool Failed(KitBeaver beaver);
+        internal bool Failed(KitBeaver beaver)
+        {
+            if (Broken) return true;
+            try
+            {
+                return HasFailed(beaver);
+            }
+            catch (Exception error)
+            {
+                Break(error);
+                return true;
+            }
+        }
 
-        internal abstract void Set(KitBeaver beaver, bool on);
+        internal void Set(KitBeaver beaver, bool on)
+        {
+            if (Broken && on) return;
+            try
+            {
+                Switch(beaver, on);
+            }
+            catch (Exception error)
+            {
+                Break(error);
+            }
+        }
+
+        /// <summary>Only this one is switched off. An error here must never reach the game, or the game stops.</summary>
+        internal void Break(Exception error)
+        {
+            if (Broken) return;
+            Broken = true;
+            Log.Problem($"the animation {Id} is off until the next load, after an error: {error}");
+        }
+
+        protected abstract bool IsReady(KitBeaver beaver);
+
+        protected abstract bool HasFailed(KitBeaver beaver);
+
+        protected abstract void Switch(KitBeaver beaver, bool on);
     }
 
     /// <summary>An animation that the game's own model has, by the name of its switch.</summary>
@@ -47,11 +99,11 @@ namespace BeaverKit
 
         internal override bool IsFor(bool kit, bool bot) => true;
 
-        internal override bool Ready(KitBeaver beaver) => !Failed(beaver);
+        protected override bool IsReady(KitBeaver beaver) => !HasFailed(beaver);
 
-        internal override bool Failed(KitBeaver beaver) => !Moves.Has(beaver, _switch);
+        protected override bool HasFailed(KitBeaver beaver) => !Moves.Has(beaver, _switch);
 
-        internal override void Set(KitBeaver beaver, bool on) => beaver.GetComponent<CharacterAnimator>().SetBool(_switch, on);
+        protected override void Switch(KitBeaver beaver, bool on) => beaver.GetComponent<CharacterAnimator>().SetBool(_switch, on);
     }
 
     /// <summary>A pose of ours or from a file, with its clips for each kind of body.</summary>
@@ -77,7 +129,7 @@ namespace BeaverKit
 
         internal override bool IsFor(bool kit, bool bot) => _file?.IsFor(kit, bot) ?? !bot;
 
-        internal override bool Ready(KitBeaver beaver)
+        protected override bool IsReady(KitBeaver beaver)
         {
             var ready = false;
             foreach (var clip in ClipsOf(beaver))
@@ -89,9 +141,9 @@ namespace BeaverKit
             return ready;
         }
 
-        internal override bool Failed(KitBeaver beaver) => ClipsOf(beaver).All(clip => clip.Failed);
+        protected override bool HasFailed(KitBeaver beaver) => ClipsOf(beaver).All(clip => clip.Failed);
 
-        internal override void Set(KitBeaver beaver, bool on)
+        protected override void Switch(KitBeaver beaver, bool on)
         {
             var animator = beaver.GetComponent<CharacterAnimator>();
             foreach (var clip in ClipsOf(beaver)) if (!clip.Failed) animator.SetBool(clip.Switch, on);

@@ -1,13 +1,13 @@
 {
   "Name": "Package Beaver sample: with code",
-  "Version": "0.14.0.6",
+  "Version": "0.14.0.7",
   "Id": "LocalAI.BeaverKitSampleCode",
   "MinimumGameVersion": "1.1.2.9",
   "Description": "Sample for modders. Every morning one beaver in ten gets painted stripes for half a day: blue or berry for Folktails, orange or teal for Iron Teeth. Adults look around once in a while, and their panel says how often they did.",
   "RequiredMods": [
     {
       "Id": "LocalAI.BeaverKit",
-      "MinimumVersion": "0.14.0.6"
+      "MinimumVersion": "0.14.0.7"
     }
   ],
   "OptionalMods": []

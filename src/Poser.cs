@@ -99,7 +99,15 @@ namespace BeaverKit
             if (_plays.Count == 0) return;
             foreach (var pair in _plays)
             {
-                if (!Go(pair.Key, pair.Value, Time.deltaTime)) _over.Add(pair.Key);
+                try
+                {
+                    if (!Go(pair.Key, pair.Value, Time.deltaTime)) _over.Add(pair.Key);
+                }
+                catch (Exception error)
+                {
+                    pair.Value.Motion.Break(error);
+                    _over.Add(pair.Key);
+                }
             }
 
             foreach (var beaver in _over) Stop(beaver);
@@ -112,7 +120,7 @@ namespace BeaverKit
         private static bool Go(KitBeaver beaver, Turn play, float passed)
         {
             if (!beaver || !beaver.Alive || beaver.PlacedBy != null || Moves.PullsFor(beaver) != null) return false;
-            if (IsTooFast(play.Motion)) return false;
+            if (play.Motion.Broken || IsTooFast(play.Motion)) return false;
             play.Time += passed;
             if (play.Time < 0f) return true;
             if (!play.Motion.Walking && !beaver.GetComponent<Walker>().Stopped()) return false;
@@ -219,8 +227,7 @@ namespace BeaverKit
                 }
                 catch (Exception error)
                 {
-                    _broken.Add(motion);
-                    Log.Problem($"pose {motion.Id} plays without its things: {error}");
+                    Break(motion, error);
                     return;
                 }
             }
@@ -238,11 +245,34 @@ namespace BeaverKit
         {
             for (var i = _shown.Count - 1; i >= 0; i--)
             {
-                if (!_shown[i].Thing) _shown.RemoveAt(i);
-                else _shown[i].Follow();
+                // More than one goes when a pose is switched off below.
+                if (i >= _shown.Count) continue;
+                var held = _shown[i];
+                if (!held.Thing)
+                {
+                    _shown.RemoveAt(i);
+                    continue;
+                }
+
+                try
+                {
+                    held.Follow();
+                }
+                catch (Exception error)
+                {
+                    Break(held.Motion, error);
+                }
             }
 
             if (_shown.Count == 0 && _made.Count > 200) foreach (var gone in _made.Keys.Where(key => !key.Item1).ToList()) _made.Remove(gone);
+        }
+
+        /// <summary>The pose goes on with empty hands. An error here must never reach the game, or the game stops.</summary>
+        private void Break(PoseMotion motion, Exception error)
+        {
+            if (_broken.Add(motion)) Log.Problem($"pose {motion.Id} plays without its things until the next load: {error}");
+            foreach (var held in _shown) if (held.Motion == motion && held.Thing) held.Thing.SetActive(false);
+            _shown.RemoveAll(held => held.Motion == motion);
         }
 
         private List<Held> Make(KitBeaver beaver, PoseMotion motion)
@@ -250,12 +280,12 @@ namespace BeaverKit
             var things = new List<Held>();
             foreach (var clip in motion.ClipsOf(beaver))
             {
-                if (clip.Failed || !(clip.BodyOf(beaver) is { } body)) continue;
+                if (clip.Failed || !(clip.BodyOf(beaver) is { } body) || !(clip.AnimatorOf(beaver) is { } animator)) continue;
                 for (var i = 0; i < clip.Held.Length; i++)
                 {
                     var thing = beaver.GetComponent<BeaverLooks>().MakeHeld(motion.Things[i].Model, body);
                     thing.transform.localScale = Vector3.one * clip.Held[i].Scale;
-                    things.Add(new Held(thing, clip.Name, clip.Held[i], body.GetComponentInParent<IAnimator>()));
+                    things.Add(new Held(motion, thing, clip.Name, clip.Held[i], animator));
                 }
             }
 
@@ -264,12 +294,13 @@ namespace BeaverKit
 
         private sealed class Held
         {
+            internal readonly PoseMotion Motion;
             internal readonly GameObject Thing;
             private readonly string _clip;
             private readonly HeldPlaces _places;
             private readonly IAnimator _animator;
 
-            internal Held(GameObject thing, string clip, HeldPlaces places, IAnimator animator) => (Thing, _clip, _places, _animator) = (thing, clip, places, animator);
+            internal Held(PoseMotion motion, GameObject thing, string clip, HeldPlaces places, IAnimator animator) => (Motion, Thing, _clip, _places, _animator) = (motion, thing, clip, places, animator);
 
             internal void Follow()
             {
