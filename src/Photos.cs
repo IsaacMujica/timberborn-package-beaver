@@ -17,8 +17,8 @@ namespace BeaverKit
 {
     /// <summary>
     /// The picture of a beaver or bot in the panel and in lists, taken from its own model: with its fur, marks, colour, hat and body. One is taken when the game first
-    /// asks for it and again after the look has changed. For the moment of a picture the beaver stands still by itself on a layer that only our camera sees; the town
-    /// is drawn afterwards, so nobody notices.
+    /// asks for it and again after the look has changed. For the moment of a picture the beaver stands still by itself on a layer that nobody uses; the town is drawn
+    /// afterwards, so nobody notices. The player's camera sees that layer too, so nothing of ours may stay switched on after the picture.
     /// </summary>
     public sealed class Photos : ILoadableSingleton, IUpdatableSingleton, IUnloadableSingleton
     {
@@ -192,7 +192,17 @@ namespace BeaverKit
                     _camera.targetTexture = null;
                     RenderTexture.ReleaseTemporary(used);
                 });
-                _camera.Render();
+                _scenery.gameObject.SetActive(true);
+                try
+                {
+                    _camera.Render();
+                }
+                finally
+                {
+                    // Before anything else is undone: left on, wall and edge stand in the town, where the beaver was.
+                    _scenery.gameObject.SetActive(false);
+                }
+
                 photo.Keep(_camera.targetTexture, Vector2.one, Vector2.zero);
                 return true;
             }
@@ -221,6 +231,7 @@ namespace BeaverKit
                 (_lamp.type, _lamp.intensity, _lamp.color, _lamp.shadows, _lamp.enabled) = (LightType.Directional, SunPower, Sun, LightShadows.None, false);
                 _scenery = new GameObject("BeaverKit.PhotoScenery").transform;
                 _scenery.SetParent(place.transform, false);
+                _scenery.gameObject.SetActive(false);
                 Hang("PhotoBack", 3.9f, 0);
                 Hang("PhotoEdge", .1f, 1);
             }

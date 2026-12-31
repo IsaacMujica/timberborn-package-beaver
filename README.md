@@ -14,9 +14,9 @@ The panel of a selected beaver shows where it came from and its family. Folktail
 
 The picture in the panel shows how the beaver or bot really looks, with its fur, color and hat, on a painted background. The groups of needs below it fold with a click.
 
-![A beaver's panel with its birthday and parents. The lines about expertise and profession come from another mod. Taken with an earlier version, so the picture is still the game's](pictures/3-folktails-family.jpg)
+![A Folktails beaver's panel with its picture, folded needs, birthday, earlier name and parents. The lines about trips to work and skills come from other mods](pictures/3-folktails-family.jpg)
 
-![An Iron Teeth beaver's panel: who fed its pod, and who else came out of it. Also taken with an earlier version](pictures/4-iron-teeth-family.jpg)
+![An Iron Teeth beaver's panel: who fed its pod, and who else came out of it. The lines about trips to work and skills come from other mods](pictures/4-iron-teeth-family.jpg)
 
 Everything else comes from the mods that use Package Beaver: new furs, marks, hats, bodies, animations, habits and kinds of bots. With Mod Settings installed, each part can be switched off for all of them at once.
 
@@ -103,6 +103,6 @@ Thank you to **Lone Faerie** and **Bobingabout**, who took the time to answer qu
 
 ## About
 
-Version described: 0.14.0.7, for Timberborn 1.1.2.9.
+Version described: 0.14.0.9, for Timberborn 1.1.2.9.
 
 Licence: MIT. Made with the help of AI: AI tools were used to write, test and document this mod.

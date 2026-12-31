@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using Timberborn.BlockSystem;
+using Timberborn.EnterableSystem;
+using UnityEngine;
 
 namespace BeaverKit
 {
@@ -52,6 +55,14 @@ namespace BeaverKit
             Log.Problem($"the moment {Id} is off until the next load, after an error: {error}");
         }
 
+        /// <summary>A mod has hidden it. Asked once after each change, because it is needed for every beaver.</summary>
+        internal bool Hidden { get; private set; }
+
+        internal void SeeIfHidden() => Hidden = Looks.IsHidden(Id);
+
+        /// <summary>For NearBuilding: the finished ones that it names.</summary>
+        internal List<Place> Places { get; } = new List<Place>();
+
         /// <summary>It lasts for a while, so it is looked for and not announced.</summary>
         internal bool IsState => States.Contains(When);
 
@@ -68,7 +79,7 @@ namespace BeaverKit
         /// <summary>`luck` is from 0 to 1, new for each time.</summary>
         internal bool IsLucky(float luck) => luck < _chance;
 
-        internal bool IsForNow(Who who) => !Broken && Takes(who) && Motion.IsFor(who.Kit, who.Bot) && !Looks.IsHidden(Id);
+        internal bool IsForNow(Who who) => !Broken && Takes(who) && Motion.IsFor(who.Kit, who.Bot) && !Hidden;
 
         /// <summary>Null, with the reason, when it can't be. One for another faction gives null without a reason.</summary>
         internal static MomentRule From(BeaverMomentSpec spec, string faction, Func<string, Motion> poses, out string problem)
@@ -103,7 +114,36 @@ namespace BeaverKit
             };
             // The chance is for each time here, so for this beaver it is always a yes.
             problem = rule.Read(spec.Id, spec.Age, 1f, spec.Names.IsDefault ? null : spec.Names, spec.Workplaces.IsDefault ? null : spec.Workplaces, spec.NoJob, 1f, spec.Kinds.IsDefault ? null : spec.Kinds);
-            return problem == null ? rule : null;
+            if (problem != null) return null;
+            rule.SeeIfHidden();
+            return rule;
         }
+    }
+
+    /// <summary>A finished building that a moment names. What is asked of it for every beaver is kept.</summary>
+    internal sealed class Place
+    {
+        internal readonly BlockObject Building;
+        private Vector3? _center;
+        private Enterable _room;
+
+        internal Place(BlockObject building) => Building = building;
+
+        /// <summary>First asked when a beaver looks for it: while a town loads the building may not stand at its place yet.</summary>
+        internal Vector3 Center
+        {
+            get
+            {
+                if (_center is { } known) return known;
+                _room = Building.GetComponent<Enterable>();
+                _center = CenterOf(Building);
+                return _center.Value;
+            }
+        }
+
+        /// <summary>After Center.</summary>
+        internal bool HasSomebody => _room && _room.NumberOfEnterersInside > 0;
+
+        internal static Vector3 CenterOf(BlockObject building) => building.GetComponent<BlockObjectCenter>() is { } center && center ? center.WorldCenterGrounded : building.Transform.position;
     }
 }

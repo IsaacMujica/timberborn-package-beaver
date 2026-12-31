@@ -65,6 +65,8 @@ namespace BeaverKit
         /// <summary>After the game has moved the beavers. Nothing to do while nobody pulls.</summary>
         public void LateUpdateSingleton()
         {
+            if (_teams.Count == 0) return;
+            var since = Costs.Begin();
             for (var i = _teams.Count - 1; i >= 0; i--)
             {
                 var team = _teams[i];
@@ -78,6 +80,8 @@ namespace BeaverKit
                     Log.Once($"the cart of {team.Owner} is let go after an error: {error}");
                 }
             }
+
+            Costs.End(Costs.Carts, since);
         }
 
         private void Go(Team team)

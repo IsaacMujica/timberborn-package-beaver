@@ -30,12 +30,12 @@ namespace BeaverKit
         private readonly HandThings _things;
         private Dictionary<string, PoseMotion> _motions;
 
-        public Poser(ISpecService specs, BlueprintSourceService sources, BodyShop shop)
+        public Poser(ISpecService specs, BlueprintSourceService sources, BodyShop shop, CameraService camera)
         {
             _specs = specs;
             _sources = sources;
             _shop = shop;
-            _things = new HandThings(shop);
+            _things = new HandThings(shop, new Sight(camera));
             Current = this;
             KitSettings.Changed += OnSettings;
         }
@@ -81,7 +81,7 @@ namespace BeaverKit
         }
 
         internal bool CanPlay(KitBeaver beaver) =>
-            KitSettings.Moves && beaver && beaver.Alive && !_plays.ContainsKey(beaver) && beaver.PlacedBy == null && Moves.PullsFor(beaver) == null && !IsAtPlace(beaver);
+            KitSettings.Moves && beaver && beaver.Alive && !_plays.ContainsKey(beaver) && beaver.PlacedBy == null && Pulling.Current?.PulledBy(beaver) == null && !IsAtPlace(beaver);
 
         internal bool Stop(KitBeaver beaver)
         {
@@ -97,6 +97,7 @@ namespace BeaverKit
         public void UpdateSingleton()
         {
             if (_plays.Count == 0) return;
+            var since = Costs.Begin();
             foreach (var pair in _plays)
             {
                 try
@@ -112,14 +113,20 @@ namespace BeaverKit
 
             foreach (var beaver in _over) Stop(beaver);
             _over.Clear();
+            Costs.End(Costs.Poses, since);
         }
 
-        public void LateUpdateSingleton() => _things.Follow();
+        public void LateUpdateSingleton()
+        {
+            var since = Costs.Begin();
+            _things.Follow();
+            Costs.End(Costs.Things, since);
+        }
 
         /// <summary>False when it is over.</summary>
         private static bool Go(KitBeaver beaver, Turn play, float passed)
         {
-            if (!beaver || !beaver.Alive || beaver.PlacedBy != null || Moves.PullsFor(beaver) != null) return false;
+            if (!beaver || !beaver.Alive || beaver.PlacedBy != null || Pulling.Current?.PulledBy(beaver) != null) return false;
             if (play.Motion.Broken || IsTooFast(play.Motion)) return false;
             play.Time += passed;
             if (play.Time < 0f) return true;
@@ -208,12 +215,16 @@ namespace BeaverKit
     /// <summary>What beavers hold while a pose plays. Each beaver keeps its things, unseen, for the next time.</summary>
     internal sealed class HandThings
     {
+        // Shadows of what is just outside of the picture fall into it.
+        private const float Margin = 3f;
+
         private readonly BodyShop _shop;
+        private readonly Sight _sight;
         private readonly Dictionary<(KitBeaver, PoseMotion), List<Held>> _made = new Dictionary<(KitBeaver, PoseMotion), List<Held>>();
         private readonly List<Held> _shown = new List<Held>();
         private readonly HashSet<PoseMotion> _broken = new HashSet<PoseMotion>();
 
-        internal HandThings(BodyShop shop) => _shop = shop;
+        internal HandThings(BodyShop shop, Sight sight) => (_shop, _sight) = (shop, sight);
 
         internal void Hold(KitBeaver beaver, PoseMotion motion, bool on)
         {
@@ -256,7 +267,7 @@ namespace BeaverKit
 
                 try
                 {
-                    held.Follow();
+                    held.Follow(_sight);
                 }
                 catch (Exception error)
                 {
@@ -285,7 +296,7 @@ namespace BeaverKit
                 {
                     var thing = beaver.GetComponent<BeaverLooks>().MakeHeld(motion.Things[i].Model, body);
                     thing.transform.localScale = Vector3.one * clip.Held[i].Scale;
-                    things.Add(new Held(motion, thing, clip.Name, clip.Held[i], animator));
+                    things.Add(new Held(motion, thing, body, clip.Name, clip.Held[i], animator));
                 }
             }
 
@@ -296,17 +307,21 @@ namespace BeaverKit
         {
             internal readonly PoseMotion Motion;
             internal readonly GameObject Thing;
+            private readonly Transform _body;
             private readonly string _clip;
             private readonly HeldPlaces _places;
             private readonly IAnimator _animator;
 
-            internal Held(PoseMotion motion, GameObject thing, string clip, HeldPlaces places, IAnimator animator) => (Motion, Thing, _clip, _places, _animator) = (motion, thing, clip, places, animator);
+            internal Held(PoseMotion motion, GameObject thing, Transform body, string clip, HeldPlaces places, IAnimator animator) =>
+                (Motion, Thing, _body, _clip, _places, _animator) = (motion, thing, body, clip, places, animator);
 
-            internal void Follow()
+            internal void Follow(Sight sight)
             {
                 var plays = _animator.AnimationName == _clip;
                 if (Thing.activeSelf != plays) Thing.SetActive(plays);
                 if (!plays || _animator.AnimationLength <= 0f) return;
+                // Its place comes from the time of the clip alone, so it is right again as soon as it is looked at.
+                if (!sight.IsAround(_body.position, Margin)) return;
                 var frames = _places.Places.Length;
                 var at = Mathf.Clamp01(_animator.RepeatedTime / _animator.AnimationLength) * frames;
                 var first = Mathf.Min((int)at, frames - 1);
@@ -324,15 +339,39 @@ namespace BeaverKit
         internal const float Farthest = 80f;
 
         private readonly CameraService _camera;
+        private Matrix4x4 _view;
+        private float _wide, _high;
+        private int _frame = -1;
 
         internal Sight(CameraService camera) => _camera = camera;
 
         internal bool Sees(Vector3 place)
         {
-            var seen = _camera.Transform.InverseTransformPoint(place);
-            var view = _camera.ProjectionMatrix;
-            return IsIn(seen.x, seen.y, seen.z, view[0, 0], view[1, 1]);
+            var seen = FromCamera(place);
+            return IsIn(seen.x, seen.y, seen.z, _wide, _high);
         }
+
+        /// <summary>In the picture or at most `margin` tiles outside of it, from any distance.</summary>
+        internal bool IsAround(Vector3 place, float margin)
+        {
+            var seen = FromCamera(place);
+            return IsAround(seen.x, seen.y, seen.z, _wide, _high, margin);
+        }
+
+        /// <summary>The camera is asked once in a frame.</summary>
+        private Vector3 FromCamera(Vector3 place)
+        {
+            if (_frame != Time.frameCount)
+            {
+                var projection = _camera.ProjectionMatrix;
+                (_view, _wide, _high, _frame) = (_camera.Transform.worldToLocalMatrix, projection[0, 0], projection[1, 1], Time.frameCount);
+            }
+
+            return _view.MultiplyPoint3x4(place);
+        }
+
+        internal static bool IsAround(float x, float y, float ahead, float wide, float high, float margin) =>
+            ahead > -margin && Math.Abs(x) * wide < ahead + margin * Math.Sqrt(1f + wide * wide) && Math.Abs(y) * high < ahead + margin * Math.Sqrt(1f + high * high);
 
         /// <summary>`wide` and `high` are how much the picture is stretched, as the camera has it.</summary>
         internal static bool IsIn(float x, float y, float ahead, float wide, float high) => ahead > 0f && ahead < Farthest && Math.Abs(x) * wide < ahead && Math.Abs(y) * high < ahead;

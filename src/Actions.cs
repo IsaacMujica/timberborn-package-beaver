@@ -77,7 +77,7 @@ namespace BeaverKit
         private readonly System.Random _luck = new System.Random();
         private readonly Dictionary<KitBeaver, Act> _acts = new Dictionary<KitBeaver, Act>();
         private List<ActionRule> _rules;
-        private bool _waiting;
+        private readonly List<Act> _waiting = new List<Act>();
 
         public Actions(ISpecService specs, Town town, Poser poser)
         {
@@ -100,15 +100,23 @@ namespace BeaverKit
         {
             KitSettings.Changed -= OnSettings;
             _acts.Clear();
+            _waiting.Clear();
             if (Current == this) Current = null;
         }
 
         /// <summary>Only does something while a beaver waits for its clip.</summary>
         public void UpdateSingleton()
         {
-            if (!_waiting) return;
-            _waiting = false;
-            foreach (var act in _acts.Values) if (!act.On) Try(act);
+            if (_waiting.Count == 0) return;
+            var since = Costs.Begin();
+            for (var i = _waiting.Count - 1; i >= 0; i--)
+            {
+                if (Waits(_waiting[i])) continue;
+                _waiting[i].InLine = false;
+                _waiting.RemoveAt(i);
+            }
+
+            Costs.End(Costs.Places, since);
         }
 
         /// <summary>The last file that wants this visit counts, as it does for looks.</summary>
@@ -129,36 +137,51 @@ namespace BeaverKit
 
         internal void Stop(KitBeaver beaver)
         {
-            if (_acts.Remove(beaver, out var act)) act.Set(false);
+            if (_acts.Remove(beaver, out var act)) act.End();
         }
 
+        /// <summary>At the start, and when something was hidden, shown or switched on.</summary>
         private void Try(Act act)
+        {
+            act.Hidden = Looks.IsHidden(act.Rule.Id);
+            if (!Waits(act) || act.InLine) return;
+            act.InLine = true;
+            _waiting.Add(act);
+        }
+
+        /// <summary>Begins if it can. True when it has to be asked again in the next frame.</summary>
+        private static bool Waits(Act act)
         {
             try
             {
-                if (!KitSettings.Moves || !act.Beaver || !act.Beaver.Alive) return;
-                if (Looks.IsHidden(act.Rule.Id)) act.Set(false);
-                else if (act.On || act.Rule.Motion.Failed(act.Beaver)) return;
-                else if (act.Rule.Motion.Ready(act.Beaver) && act.IsTurn()) act.Set(true);
-                else _waiting = true;
+                if (act.Over || !KitSettings.Moves || !act.Beaver || !act.Beaver.Alive) return false;
+                if (act.Hidden) act.Set(false);
+                if (act.Hidden || act.On || act.Rule.Motion.Broken) return false;
+                if (!act.IsReady()) return !act.Rule.Motion.Failed(act.Beaver);
+                if (!act.IsTurn()) return true;
+                act.Set(true);
             }
             catch (Exception error)
             {
                 act.Rule.Motion.Break(error);
             }
+
+            return false;
         }
 
         /// <summary>A mod has hidden something or shows it again.</summary>
         internal void Refresh()
         {
-            foreach (var act in _acts.Values) if (act.On) Try(act);
-            _waiting = true;
+            foreach (var act in _acts.Values) Try(act);
         }
 
         private void OnSettings()
         {
-            if (!KitSettings.Moves) foreach (var act in _acts.Values) act.Set(false);
-            _waiting = KitSettings.Moves && _acts.Count > 0;
+            foreach (var act in _acts.Values)
+            {
+                if (KitSettings.Moves) Try(act);
+                else act.Set(false);
+            }
         }
 
         private List<ActionRule> Read()
@@ -189,6 +212,26 @@ namespace BeaverKit
             private readonly bool _second;
 
             internal Act(KitBeaver beaver, ActionRule rule, bool second) => (Beaver, Rule, _second) = (beaver, rule, second);
+
+            /// <summary>By the setting of a mod.</summary>
+            internal bool Hidden;
+
+            /// <summary>It is in the list of those who wait.</summary>
+            internal bool InLine;
+
+            /// <summary>The beaver has gone from this place.</summary>
+            internal bool Over { get; private set; }
+
+            private bool _ready;
+
+            /// <summary>Asked until it is a yes, which holds for as long as the beaver is here.</summary>
+            internal bool IsReady() => _ready || (_ready = Rule.Motion.Ready(Beaver));
+
+            internal void End()
+            {
+                Over = true;
+                Set(false);
+            }
 
             /// <summary>All that take turns look at the same clock, so nobody has to know the others. A tenth of a round is room enough for slow frames.</summary>
             internal bool IsTurn()

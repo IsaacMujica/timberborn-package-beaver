@@ -99,6 +99,8 @@ namespace BeaverKit
         /// <summary>After the game has moved its own animations. Nothing to do while nobody wears another body.</summary>
         public void LateUpdateSingleton()
         {
+            if (_worn.Count == 0) return;
+            var since = Costs.Begin();
             for (var i = _worn.Count - 1; i >= 0; i--)
             {
                 // More than one goes when the look of a body has failed below.
@@ -120,6 +122,8 @@ namespace BeaverKit
                     }
                 }
             }
+
+            Costs.End(Costs.Bodies, since);
         }
 
         /// <summary>

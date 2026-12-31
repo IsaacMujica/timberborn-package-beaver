@@ -44,6 +44,7 @@ namespace BeaverKit
         public void LateUpdateSingleton()
         {
             if (_worn.Count == 0) return;
+            var since = Costs.Begin();
             _turn = (_turn + 1) % Turns;
             var eye = _camera.Transform.position;
             for (var i = _worn.Count - 1 - _turn; i >= 0; i -= Turns)
@@ -59,6 +60,8 @@ namespace BeaverKit
                     Log.Once("a hat is drawn from any distance, after an error: " + error);
                 }
             }
+
+            Costs.End(Costs.Hats, since);
         }
 
         public void Unload() => _worn.Clear();

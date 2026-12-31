@@ -1,6 +1,6 @@
 {
   "Name": "Package Beaver",
-  "Version": "0.14.0.7",
+  "Version": "0.14.0.9",
   "Id": "LocalAI.BeaverKit",
   "MinimumGameVersion": "1.1.2.9",
   "Description": "Lets other mods change beavers and share them: looks, families, habits, work, needs, bonuses and animations, for Folktails and Iron Teeth. On its own it keeps a family book: a beaver's panel shows its parents, brothers and sisters, and children.",

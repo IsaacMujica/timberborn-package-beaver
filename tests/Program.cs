@@ -654,7 +654,7 @@ internal sealed class Checks
             var (english, spanish) = (Keys("enUS"), Keys("esES"));
             return english.SetEquals(spanish) && new[] { Looks.Fur, Looks.Dye, Looks.Bodies, Looks.Hats, Looks.Back, Looks.Portraits, "Title", "Closed", "None", "Clash", "Needs" }.All(part => english.Contains("BeaverKit.Sharing." + part));
         });
-        // The pose itself needs the game's own beaver, so it isn't part of these tests.
+        // The pose itself is looked at in the game; the body is the game's, so it is not part of these tests.
         Check("pulling: the hidden parts are found, and the walk of adults gets one more state that comes first", () =>
         {
             var hidden = new PullClip.Hidden();
@@ -821,9 +821,64 @@ ActionRule From(string json, out string problem) => ActionRule.From(Parse<Beaver
             var rule = MomentRule.From(Parse<BeaverMomentSpec>("{\"Id\":\"My.m\",\"Pose\":\"M.Walk\",\"When\":\"Walks\"}"), "Folktails", Find, out _);
             var who = new Who("1", "Ana", null, false);
             Poses.SetShown("My.", false);
-            var hidden = !rule.IsForNow(who);
+            var before = rule.IsForNow(who);
+            rule.SeeIfHidden();
+            var late = MomentRule.From(Parse<BeaverMomentSpec>("{\"Id\":\"My.n\",\"Pose\":\"M.Walk\",\"When\":\"Walks\"}"), "Folktails", Find, out _);
+            var hidden = !rule.IsForNow(who) && !late.IsForNow(who);
             Poses.SetShown("My.", true);
-            return hidden && rule.IsForNow(who);
+            rule.SeeIfHidden();
+            return before && hidden && rule.IsForNow(who);
+        });
+        Check("meetings: nobody is missed who is near now, and few others are looked at", () =>
+        {
+            var luck = new Random(7);
+            var (near, asked, all) = (0, 0, 0);
+            for (var round = 0; round < 200; round++)
+            {
+                var places = new Crossings();
+                var age = (float)luck.NextDouble() * .35f;
+                var now = new List<(float X, float Y, float Z)>();
+                for (var i = 0; i < 300; i++)
+                {
+                    var (x, y, z) = ((float)luck.NextDouble() * 60f, (float)luck.NextDouble() * 4f, (float)luck.NextDouble() * 60f);
+                    var (turn, far) = (luck.NextDouble() * 2 * Math.PI, age * Crossings.Fastest * (float)luck.NextDouble());
+                    now.Add((x, y, z));
+                    places.Add(x + far * (float)Math.Cos(turn), y, z + far * (float)Math.Sin(turn));
+                }
+
+                var me = now[luck.Next(now.Count)];
+                var found = new HashSet<int>();
+                for (var at = -1; (at = places.Next(at + 1, me.X, me.Y, me.Z, 1.6f, age)) >= 0;) found.Add(at);
+                for (var i = 0; i < now.Count; i++)
+                {
+                    var (a, b, c) = (now[i].X - me.X, now[i].Y - me.Y, now[i].Z - me.Z);
+                    if (a * a + b * b + c * c > 1.6f * 1.6f) continue;
+                    near++;
+                    if (!found.Contains(i)) return false;
+                }
+
+                asked += found.Count;
+                all += now.Count;
+            }
+
+            var empty = new Crossings();
+            empty.Add(1f, 1f, 1f);
+            empty.Clear();
+            return near > 200 && asked * 20 < all && empty.Next(0, 1f, 1f, 1f, 5f, 1f) == -1;
+        });
+        Check("sight: things a little outside of the picture still count, from any distance", () => Sight.IsAround(0, 0, 200, 1f, 1.7f, 3f) && Sight.IsAround(14, 0, 10, 1f, 1.7f, 3f) && !Sight.IsAround(15, 0, 10, 1f, 1.7f, 3f) && Sight.IsAround(0, 0, -2, 1f, 1.7f, 3f)
+            && !Sight.IsAround(0, 0, -4, 1f, 1.7f, 3f) && !Sight.IsAround(0, 30, 10, 1f, 1.7f, 3f));
+        Check("costs: nothing is counted until somebody measures, and then it begins at 0", () =>
+        {
+            Costs.End(Costs.Poses, Costs.Begin());
+            var before = Costs.Begin() == 0 && Costs.Seconds(Costs.Poses) == 0;
+            Costs.Measure(true);
+            var since = Costs.Begin();
+            System.Threading.Thread.Sleep(5);
+            Costs.End(Costs.Poses, since);
+            var after = Costs.Seconds(Costs.Poses) >= .004 && Costs.Seconds(Costs.Moments) == 0;
+            Costs.Measure(false);
+            return before && after && Costs.Seconds(Costs.Poses) == 0 && Costs.Names.Length == Costs.Hats + 1;
         });
         Check("sight: only what is on the screen and near enough", () => Sight.IsIn(0, 0, 10, 1f, 1.7f) && Sight.IsIn(9, 5, 10, 1f, 1.7f) && !Sight.IsIn(11, 0, 10, 1f, 1.7f) && !Sight.IsIn(0, 6.5f, 10, 1f, 1.7f) && !Sight.IsIn(0, 0, -10, 1f, 1.7f) && !Sight.IsIn(0, 0, 90, 1f, 1.7f));
         Check("fast game: what plays once rests above x3, what repeats goes on, and the player's switch counts", () =>

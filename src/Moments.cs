@@ -41,6 +41,9 @@ namespace BeaverKit
 
         private const float Meeting = 1.6f;
 
+        /// <summary>For how many frames the places of walkers are good enough to leave out those who are far away.</summary>
+        private const int PlacesLast = 4;
+
         private readonly ISpecService _specs;
         private readonly Town _town;
         private readonly Poser _poser;
@@ -48,15 +51,15 @@ namespace BeaverKit
         private readonly EventBus _events;
         private readonly Sight _sight;
         private readonly System.Random _luck = new System.Random();
-        private readonly HashSet<BlockObject> _buildings = new HashSet<BlockObject>();
         private readonly List<Soon> _soon = new List<Soon>();
         private readonly Dictionary<KitBeaver, Seen> _seen = new Dictionary<KitBeaver, Seen>();
-        private List<KitBeaver> _walkers = new List<KitBeaver>(), _walkersBefore = new List<KitBeaver>();
+        private Walkers _walkers = new Walkers(), _walkersBefore = new Walkers();
         private List<MomentRule> _rules = new List<MomentRule>();
-        private List<MomentRule> _states = new List<MomentRule>();
+        // Only those that nobody hides.
+        private List<MomentRule> _states = new List<MomentRule>(), _meetings = new List<MomentRule>();
         private KitBeaver[] _round = Array.Empty<KitBeaver>();
         private int _next;
-        private bool _looks, _meetings;
+        private bool _looks, _wakes, _meet;
 
         public Moments(ISpecService specs, Town town, Poser poser, FactionService factions, EventBus events, CameraService camera)
         {
@@ -81,10 +84,17 @@ namespace BeaverKit
             Life.Died += OnDied;
             KitSettings.Changed += OnSettings;
             if (Any(MomentRule.Firework)) Patches.Use(typeof(Fireworks));
-            _states = _rules.Where(rule => rule.IsState).ToList();
-            _meetings = Any(MomentRule.MeetsSomebody);
-            _looks = _states.Count > 0 || _meetings || Any(MomentRule.WakesUp);
+            Sort();
             if (_rules.Any(rule => rule.MayWaitBeforeWork)) Habits.Add(Owner, Habits.BeforeWork, Waits, Wait, int.MaxValue);
+        }
+
+        /// <summary>What there is to look for. Hidden moments cost nothing.</summary>
+        private void Sort()
+        {
+            _states = _rules.Where(rule => rule.IsState && !rule.Hidden).ToList();
+            _meetings = _rules.Where(rule => rule.When == MomentRule.MeetsSomebody && !rule.Hidden).ToList();
+            _wakes = _rules.Any(rule => rule.When == MomentRule.WakesUp && !rule.Hidden);
+            _looks = _states.Count > 0 || _meetings.Count > 0 || _wakes;
         }
 
         public void Unload()
@@ -119,15 +129,26 @@ namespace BeaverKit
         {
             if (!KitSettings.Moves || !_town.Started) return;
             // What a mod asked for with PlayNear is no moment of a file, so that switch doesn't count for it.
+            var since = Costs.Begin();
             if (_soon.Count > 0) Begin();
             if (_looks && KitSettings.Moments) LookAround();
+            Costs.End(Costs.Moments, since);
         }
 
-        /// <summary>A mod has hidden something: what plays because of it ends.</summary>
+        /// <summary>A mod has hidden something or shows it again: what plays because of something hidden ends.</summary>
         internal void Refresh()
         {
-            _soon.RemoveAll(soon => soon.Rule != null && Looks.IsHidden(soon.Rule.Id));
-            foreach (var beaver in _seen.Keys) if (_poser.PlayedBy(beaver) is { } owner && _rules.Any(rule => rule.Id == owner && Looks.IsHidden(rule.Id))) _poser.Stop(beaver);
+            foreach (var rule in _rules) rule.SeeIfHidden();
+            Sort();
+            _soon.RemoveAll(soon => soon.Rule?.Hidden == true);
+            foreach (var beaver in _seen.Keys) if (_poser.PlayedBy(beaver) is { } owner && _rules.Any(rule => rule.Id == owner && rule.Hidden)) _poser.Stop(beaver);
+            // Nobody looks for what is hidden, so what was true before says nothing when it is shown again.
+            foreach (var seen in _seen.Values)
+            {
+                seen.Past.RemoveWhere(rule => rule.Hidden);
+                if (!_wakes) seen.Sleeps = false;
+            }
+
             Actions.Current?.Refresh();
         }
 
@@ -181,13 +202,17 @@ namespace BeaverKit
         {
             var name = building.GetComponent<TemplateSpec>()?.TemplateName;
             if (name == null) return;
-            if (_states.Any(rule => rule.When == MomentRule.NearBuilding && rule.IsForBuilding(name))) _buildings.Add(building);
+            // Hidden ones too: they may be shown later.
+            foreach (var rule in _rules) if (rule.When == MomentRule.NearBuilding && rule.IsForBuilding(name)) rule.Places.Add(new Place(building));
             // The game says this again for every building while a town loads. A path is finished too, so without names only what beavers can enter counts.
-            if (_town.Started) InTown(MomentRule.BuildingFinished, CenterOf(building), rule => rule.NamesBuildings ? rule.IsForBuilding(name) : building.GetComponent<Enterable>());
+            if (_town.Started) InTown(MomentRule.BuildingFinished, Place.CenterOf(building), rule => rule.NamesBuildings ? rule.IsForBuilding(name) : building.GetComponent<Enterable>());
         }
 
         [OnEvent]
-        public void OnBuildingGone(ExitedFinishedStateEvent gone) => _buildings.Remove(gone.BlockObject);
+        public void OnBuildingGone(ExitedFinishedStateEvent gone)
+        {
+            foreach (var rule in _rules) if (rule.Places.Count > 0) rule.Places.RemoveAll(place => place.Building == gone.BlockObject);
+        }
 
         [OnEvent]
         public void OnWonder(WonderActivatedEvent started) => InTown(MomentRule.WonderStarts, null);
@@ -283,6 +308,15 @@ namespace BeaverKit
 
         private void LookAround()
         {
+            // Where no wave can start, as in a very fast game, nobody has to know who walks where.
+            _meet = false;
+            foreach (var rule in _meetings) _meet |= !rule.Broken && !Poser.IsTooFast(rule.Motion);
+            if (!_meet)
+            {
+                _walkers.Clear();
+                _walkersBefore.Clear();
+            }
+
             for (var i = 0; i < InOneFrame; i++)
             {
                 if (_next >= _round.Length)
@@ -292,14 +326,16 @@ namespace BeaverKit
                     _next = 0;
                     (_walkersBefore, _walkers) = (_walkers, _walkersBefore);
                     _walkers.Clear();
+                    Costs.Walkers = _walkersBefore.Who.Count;
                     // A small town is looked at once in a frame, not twice.
                     return;
                 }
 
                 var beaver = _round[_next++];
                 if (!beaver || !beaver.Alive) continue;
-                if (!_seen.TryGetValue(beaver, out var seen)) _seen[beaver] = seen = new Seen();
+                var seen = SeenOf(beaver);
                 if (seen.Broken) continue;
+                Costs.Looked++;
                 try
                 {
                     Look(beaver, seen);
@@ -315,16 +351,23 @@ namespace BeaverKit
 
         private void Look(KitBeaver beaver, Seen seen)
         {
-            var behavior = beaver.GetComponent<BehaviorManager>();
+            seen.Know(beaver);
             // It sleeps for hours, so one look in a while is enough.
-            seen.Sleeps = behavior.IsRunningBehavior<SleepNeedBehavior>() && behavior.IsRunningExecutor<ApplyEffectExecutor>();
-            var here = IsHere(beaver);
-            var walks = here && IsWalking(beaver);
+            if (_wakes) seen.Sleeps = seen.Behavior.IsRunningBehavior<SleepNeedBehavior>() && seen.Behavior.IsRunningExecutor<ApplyEffectExecutor>();
+            if (!IsHere(beaver))
+            {
+                // Out of the picture nothing lasts.
+                seen.Past.Clear();
+                if (_poser.PlayedBy(beaver) is { } owner) foreach (var rule in _states) if (rule.Id == owner) _poser.Stop(beaver);
+                return;
+            }
+
+            var walks = seen.Walks;
             foreach (var rule in _states)
             {
                 try
                 {
-                    LookFor(rule, beaver, seen, behavior, here, walks);
+                    LookFor(rule, beaver, seen, walks);
                 }
                 catch (Exception error)
                 {
@@ -332,15 +375,17 @@ namespace BeaverKit
                 }
             }
 
-            if (!walks || !_meetings) return;
-            _walkers.Add(beaver);
-            Greet(beaver, _walkers);
-            Greet(beaver, _walkersBefore);
+            if (!walks || !_meet) return;
+            var since = Costs.Begin();
+            var place = beaver.Transform.position;
+            _walkers.Add(seen, place);
+            if (_poser.CanPlay(beaver) && MayMeet(beaver, seen) && !Greet(seen, place, _walkers)) Greet(seen, place, _walkersBefore);
+            Costs.End(Costs.Meetings, since);
         }
 
-        private void LookFor(MomentRule rule, KitBeaver beaver, Seen seen, BehaviorManager behavior, bool here, bool walks)
+        private void LookFor(MomentRule rule, KitBeaver beaver, Seen seen, bool walks)
         {
-            if (!here || rule.Broken || !Holds(rule, beaver, behavior, walks))
+            if (rule.Broken || !Holds(rule, beaver, seen, walks))
             {
                 seen.Past.Remove(rule);
                 if (_poser.PlayedBy(beaver) == rule.Id) _poser.Stop(beaver);
@@ -352,41 +397,54 @@ namespace BeaverKit
             else if (Start(beaver, rule.Id, rule.Motion, rule.AlsoInNeed)) Done(rule, seen);
         }
 
-        /// <summary>Two that come towards each other. Each one decides alone if it does something.</summary>
-        private void Greet(KitBeaver beaver, List<KitBeaver> others)
+        /// <summary>Most have met somebody in the last hours, so the time is asked first.</summary>
+        private bool MayMeet(KitBeaver beaver, Seen seen)
         {
-            if (!_poser.CanPlay(beaver) || !_rules.Any(rule => rule.When == MomentRule.MeetsSomebody && rule.IsForNow(beaver.Who) && IsTime(rule, _seen[beaver]))) return;
-            var place = beaver.Transform.position;
-            foreach (var other in others)
+            foreach (var rule in _meetings) if (IsTime(rule, seen) && !Poser.IsTooFast(rule.Motion) && rule.IsForNow(beaver.Who)) return true;
+            return false;
+        }
+
+        /// <summary>Two that come towards each other. Each one decides alone if it does something. True when they have met, whatever they do.</summary>
+        private bool Greet(Seen seen, Vector3 place, Walkers others)
+        {
+            var beaver = seen.Beaver;
+            others.LookAgain();
+            Costs.Compared += others.Places.Count;
+            for (var at = -1; (at = others.Next(at + 1, place, Meeting)) >= 0;)
             {
+                var it = others.Who[at];
+                var other = it.Beaver;
                 if (other == beaver || !other || !other.Alive) continue;
                 var way = other.Transform.position - place;
                 if (way.sqrMagnitude > Meeting * Meeting || Math.Abs(way.y) > .5f) continue;
-                var (mine, its) = (beaver.GetComponent<CharacterModel>().Rotation * Vector3.forward, other.GetComponent<CharacterModel>().Rotation * Vector3.forward);
-                if (Vector3.Dot(mine, way) < 0f || Vector3.Dot(its, way) > 0f) continue;
-                foreach (var one in new[] { beaver, other })
-                {
-                    foreach (var rule in _rules) if (rule.When == MomentRule.MeetsSomebody && MayStart(rule, one)) Start(one, rule.Id, rule.Motion, false);
-                }
-
-                return;
+                if (Vector3.Dot(seen.Model.Rotation * Vector3.forward, way) < 0f || Vector3.Dot(it.Model.Rotation * Vector3.forward, way) > 0f) continue;
+                Meets(beaver);
+                Meets(other);
+                return true;
             }
+
+            return false;
         }
 
-        private bool Holds(MomentRule rule, KitBeaver beaver, BehaviorManager behavior, bool walks)
+        private void Meets(KitBeaver beaver)
+        {
+            foreach (var rule in _meetings) if (MayStart(rule, beaver)) Start(beaver, rule.Id, rule.Motion, false);
+        }
+
+        private static bool Holds(MomentRule rule, KitBeaver beaver, Seen seen, bool walks)
         {
             if (rule.Motion.Walking && !walks) return false;
             switch (rule.When)
             {
                 case MomentRule.Walks: return true;
-                case MomentRule.Wanders: return behavior.IsRunningBehavior<WanderRootBehavior>();
-                case MomentRule.GoesToBed: return behavior.IsRunningBehavior<SleepNeedBehavior>();
+                case MomentRule.Wanders: return seen.Behavior.IsRunningBehavior<WanderRootBehavior>();
+                case MomentRule.GoesToBed: return seen.Behavior.IsRunningBehavior<SleepNeedBehavior>();
                 case MomentRule.NeedIsLow:
-                    var needs = beaver.GetComponent<NeedManager>();
+                    var needs = seen.Needs;
                     return needs.HasNeed(rule.Need) && needs.NeedIsEnabled(rule.Need) && !needs.NeedIsFavorable(rule.Need);
                 default:
-                    return _buildings.Any(building => building && rule.IsForBuilding(building.GetComponent<TemplateSpec>().TemplateName)
-                        && IsNear(beaver, CenterOf(building), rule.Within) && building.GetComponent<Enterable>() is { } room && room && room.NumberOfEnterersInside > 0);
+                    foreach (var place in rule.Places) if (place.Building && IsNear(beaver, place.Center, rule.Within) && place.HasSomebody) return true;
+                    return false;
             }
         }
 
@@ -400,16 +458,16 @@ namespace BeaverKit
 
         private static bool Swims(KitBeaver beaver) => beaver.GetComponent<SwimmingAnimator>() is { } swimmer && swimmer && swimmer.IsSwimming;
 
-        private static Vector3 CenterOf(BlockObject building) => building.GetComponent<BlockObjectCenter>() is { } center && center ? center.WorldCenterGrounded : building.Transform.position;
-
         private bool MayStart(MomentRule rule, KitBeaver beaver)
         {
             if (Poser.IsTooFast(rule.Motion) || !rule.IsForNow(beaver.Who)) return false;
-            if (!_seen.TryGetValue(beaver, out var seen)) _seen[beaver] = seen = new Seen();
+            var seen = SeenOf(beaver);
             if (!IsTime(rule, seen)) return false;
             Done(rule, seen);
             return rule.IsLucky((float)_luck.NextDouble());
         }
+
+        private Seen SeenOf(KitBeaver beaver) => _seen.TryGetValue(beaver, out var seen) ? seen : _seen[beaver] = new Seen();
 
         private bool IsTime(MomentRule rule, Seen seen) => rule.EveryHours <= 0f || !seen.Next.TryGetValue(rule, out var next) || _town.Now >= next;
 
@@ -516,6 +574,65 @@ namespace BeaverKit
             internal readonly HashSet<MomentRule> Past = new HashSet<MomentRule>();
             internal readonly Dictionary<MomentRule, double> Next = new Dictionary<MomentRule, double>();
             internal bool Sleeps, Broken;
+
+            // Asked for every beaver again and again, so they are kept.
+            internal KitBeaver Beaver { get; private set; }
+            internal BehaviorManager Behavior { get; private set; }
+            internal NeedManager Needs { get; private set; }
+            internal CharacterModel Model { get; private set; }
+            private Walker _walker;
+            private Enterer _enterer;
+            private SwimmingAnimator _swimmer;
+
+            internal bool Walks => !_walker.Stopped() && !_enterer.IsInside && !(_swimmer && _swimmer.IsSwimming);
+
+            internal void Know(KitBeaver beaver)
+            {
+                if (Beaver) return;
+                Behavior = beaver.GetComponent<BehaviorManager>();
+                Needs = beaver.GetComponent<NeedManager>();
+                Model = beaver.GetComponent<CharacterModel>();
+                _walker = beaver.GetComponent<Walker>();
+                _enterer = beaver.GetComponent<Enterer>();
+                _swimmer = beaver.GetComponent<SwimmingAnimator>();
+                Beaver = beaver;
+            }
+        }
+
+        /// <summary>Those who walked in the picture in one round, and where they were a few frames ago.</summary>
+        private sealed class Walkers
+        {
+            internal readonly List<Seen> Who = new List<Seen>();
+            internal readonly Crossings Places = new Crossings();
+            private int _frame;
+            private float _time;
+
+            internal void Clear()
+            {
+                Who.Clear();
+                Places.Clear();
+            }
+
+            internal void Add(Seen seen, Vector3 place)
+            {
+                if (Who.Count == 0) (_frame, _time) = (Time.frameCount, Time.time);
+                Who.Add(seen);
+                Places.Add(place.x, place.y, place.z);
+            }
+
+            internal void LookAgain()
+            {
+                if (Time.frameCount - _frame < PlacesLast) return;
+                (_frame, _time) = (Time.frameCount, Time.time);
+                for (var i = 0; i < Who.Count; i++)
+                {
+                    if (!Who[i].Beaver) continue;
+                    var place = Who[i].Beaver.Transform.position;
+                    Places.Move(i, place.x, place.y, place.z);
+                }
+            }
+
+            internal int Next(int at, Vector3 place, float tiles) => Places.Next(at, place.x, place.y, place.z, tiles, Time.time - _time);
         }
 
         private static class Fireworks
